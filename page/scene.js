@@ -198,8 +198,12 @@ vec3 clouds(vec3 ray) {
     // Dark lanes of dust in front, and bright knots where stars are being made.
     float lane = smoothstep(0.5, 0.72, noise(q * 2.7 + 31.0)) * (0.5 + 0.5 * noise(q * 7.0 + 2.0));
     float knot = pow(noise(q * 3.4 + 17.0), 7.0) * 3.2;
-    float body = exp(-far * far * 1.7) * (smoothstep(0.3, 0.8, puff) + wisp * puff * 0.8 + knot) * (1.0 - 0.75 * lane);
-    sum += uTint[i] * body;
+    // Thin threads, like in the photos of real nebulas.
+    float thread = pow(1.0 - abs(2.0 * noise(q * 4.3 + 23.0) - 1.0), 5.0) * 0.6 + pow(1.0 - abs(2.0 * noise(q * 9.5 + 47.0) - 1.0), 6.0) * 0.4;
+    float body = exp(-far * far * 1.7) * (smoothstep(0.32, 0.78, puff) + (wisp + thread) * puff * 0.75 + knot) * (1.0 - 0.8 * lane);
+    // The color leans to its neighbor in places, and the brightest parts glow whiter.
+    vec3 tint = mix(uTint[i], uTint[i].brg * 0.55 + uTint[i] * 0.55, smoothstep(0.45, 0.75, noise(q * 1.1 + 61.0)) * 0.55);
+    sum += (tint + dot(uTint[i], vec3(0.33)) * smoothstep(0.7, 1.7, body) * 0.7) * body;
   }
   return sum;
 }
@@ -335,8 +339,10 @@ vec4 planet(vec2 p) {
 vec3 sun(vec2 p, vec3 tint) {
   const float WIDE = 0.27;
   float r = length(p) / WIDE;
-  vec3 hot = mix(tint, vec3(1.0, 0.97, 0.92), 0.55);
-  vec3 cool = tint * vec3(0.95, 0.62, 0.45);
+  // A pale star would look like a stone from near, so it gets a real color: gold or blue.
+  tint = mix(fract(vSeed * 0.5) < 0.25 ? vec3(0.42, 0.66, 1.0) : vec3(1.0, 0.66, 0.28), tint * tint, 0.3);
+  vec3 hot = mix(tint, vec3(1.0, 0.96, 0.88), 0.5) * 1.5;
+  vec3 cool = tint * vec3(1.0, 0.7, 0.55);
   if (r < 1.0) {
     vec3 n = vec3(p / WIDE, sqrt(1.0 - r * r));
     float turn = uTime * 0.06 + vSeed;
@@ -347,10 +353,10 @@ vec3 sun(vec2 p, vec3 tint) {
     float cells = 1.0 - abs(2.0 * noise(q * 5.2 + boil * 1.5 + uTime * 0.05) - 1.0);
     float seams = 0.72 + 0.5 * smoothstep(0.15, 0.8, cells);
     float patchy = noise(n * 2.6 + vSeed * 1.7) + (boil - 0.5) * 0.12;
-    float spots = 0.25 + 0.45 * smoothstep(0.2, 0.25, patchy) + 0.3 * smoothstep(0.26, 0.33, patchy);
+    float spots = 0.45 + 0.35 * smoothstep(0.2, 0.25, patchy) + 0.2 * smoothstep(0.26, 0.33, patchy);
     float thread = pow(1.0 - abs(2.0 * noise(q * 1.3 + boil * 2.0 + 5.0) - 1.0), 14.0);
     float deep = sqrt(1.0 - r * r);
-    vec3 face = mix(cool * 0.8, hot, smoothstep(0.25, 0.7, boil)) * (0.5 + 0.8 * boil) * seams * spots + hot * thread * 0.55;
+    vec3 face = mix(cool * 0.8, hot, smoothstep(0.2, 0.62, boil)) * (0.7 + 0.8 * boil) * seams * spots + hot * thread * 0.55;
     return face * mix(vec3(0.62, 0.4, 0.27), vec3(1.0), pow(deep, 0.55)) + tint * pow(1.0 - deep, 3.0) * 0.8;
   }
   float angle = atan(p.y, p.x);
@@ -530,7 +536,10 @@ void main() {
   vec3 light = texture(uImage, vAt).rgb + texture(uNear, vAt).rgb * 0.42 + texture(uWide, vAt).rgb * 0.5;
   vec2 p = vAt - 0.5;
   light *= 1.0 - 0.75 * dot(p, p);
-  light = 1.0 - exp(-light * 1.35);
+  light = 1.0 - exp(-light * 1.56);
+  // Deeper blacks and a bit more color, like a graded film.
+  light = mix(light, light * light * (3.0 - 2.0 * light), 0.3);
+  light = max(mix(vec3(dot(light, vec3(0.26, 0.6, 0.14))), light, 1.16), 0.0);
   float grain = fract(sin(dot(gl_FragCoord.xy + fract(uTime) * 61.0, vec2(12.9898, 78.233))) * 43758.5453);
   color = vec4(light + (grain - 0.5) * 0.009, 1);
 }`
@@ -704,7 +713,7 @@ export function createScene(canvas) {
       main: makeTarget(width, height, Math.max(samples, 1)),
       flat: makeTarget(width, height),
       hole: makeTarget(...part(1)),
-      smoke: makeTarget(...part(2.5)),
+      smoke: makeTarget(...part(2)),
       near: makeTarget(...part(4)),
       nearB: makeTarget(...part(4)),
       wide: makeTarget(...part(14)),
