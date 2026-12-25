@@ -8,6 +8,7 @@ import { createProject, newProject } from './project.js'
 import { createSide } from './side.js'
 import { sound } from './sound.js'
 import { calendar, lastDays, nice } from './tokens.js'
+import { setupButton } from './setup.js'
 import { createTools } from './tools.js'
 import { ago, BIN, copyWords, h, icon, keys, many, markdown, PC, short } from './ui.js'
 
@@ -350,7 +351,7 @@ addEventListener('contextmenu', event => {
   // In a text box, the menu of Windows with cut and paste is the right one.
   if (event.target.closest('input, textarea')) return
   event.preventDefault()
-  if (!galaxy.isOut() || event.target.closest('.menu, dialog')) return
+  if ((event.target === canvas && !galaxy.isOut()) || event.target.closest('.menu, dialog')) return
   const items = menuFor(event.target, event.clientX, event.clientY)
   if (items !== null) openMenu(items, { x: event.clientX, y: event.clientY })
 })
@@ -505,7 +506,7 @@ async function playHello() {
   document.body.classList.add('reading')
   look()
   const title = h('h1')
-  hello.replaceChildren(title, data.isExample ? h('p', { class: 'quiet' }, 'These chats are made up. Yours show up here as soon as you have some in Claude Code.') : '')
+  hello.replaceChildren(title, data.isExample ? h('p', { class: 'quiet' }, 'These chats are made up. Yours show up here as soon as you have some in Claude Code.') : '', data.hasClaude === false ? h('div', { class: 'row' }, setupButton(true, say)) : '')
   await type(title, nextQuestion(), 32)
   if (!typing.isSkipped && !isStill) await new Promise(resolve => setTimeout(resolve, 500))
   document.body.classList.remove('reading')
@@ -664,7 +665,7 @@ function openBoard() {
     box(title, '', pages.filter(page => page.kind === kind).sort((a, b) => b.at - a.at).slice(0, 6).map(page => h('button', { class: 'item', 'data-page': page.id, onclick: () => openPage(page.id) }, h('b', {}, page.title), h('small', {}, `${page.group} · ${ago(page.at)}`))))
 
   board.replaceChildren(
-    h('div', { class: 'head' }, h('h2', {}, 'Home'), h('small', { class: 'tag' }, new Date().toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })), h('div', { class: 'row end' }, h('button', { class: 'round', 'aria-label': 'Close', title: 'Close', onclick: closeBoard }, icon('close')))),
+    h('div', { class: 'head' }, h('h2', {}, 'Home'), h('small', { class: 'tag' }, data.isExample ? 'A made-up example. Your own numbers come with your first chat.' : new Date().toLocaleDateString('en', { day: 'numeric', month: 'short', year: 'numeric' })), h('div', { class: 'row end' }, h('button', { class: 'round', 'aria-label': 'Close', title: 'Close', onclick: closeBoard }, icon('close')))),
     briefBox(),
     h(
       'div',

@@ -72,7 +72,11 @@ header nav { grid-column: 3; justify-self: end; display: flex; gap: 8px; }
 .away #hello, .at-home #hello, .wide #hello, body:has(#panel:not([hidden])) #hello { opacity: 0; visibility: hidden; }
 #hello h1 { font: 400 clamp(30px, 3.1vw, 42px) / 1.16 ui-serif, Georgia, serif; letter-spacing: -0.015em; text-wrap: balance; color: var(--strong); text-shadow: 0 0 5px #000, 0 0 18px #000; }
 
+/* In a small window it stays narrow, or it would cover the names of the projects. */
+@media (max-width: 1100px) { #hello { width: min(280px, 80vw); } }
 #hello .quiet { margin-top: 12px; text-shadow: 0 0 5px #000; }
+#hello .row { margin-top: 14px; }
+.setup { max-width: 560px; }
 
 /* the brief, in Home */
 .brief { display: grid; grid-template-columns: 1fr 1.15fr; gap: 28px; }
@@ -107,6 +111,8 @@ footer { position: fixed; left: calc(50% + var(--side) / 2); bottom: 16px; trans
 body:has(#panel:not([hidden])) #ask { display: none; }
 @media (max-width: 700px) { #more { display: none; } }
 @media (max-width: 899px) { .with-side { --side: 0px; } #side { width: min(300px, 86vw); background: rgb(12 12 13 / 0.97); z-index: 6; } header { z-index: 7; } }
+/* No room for them next to an open panel. */
+@media (max-width: 899px) { body:has(#panel:not([hidden])) footer { opacity: 0; visibility: hidden; } }
 @media (min-width: 900px) { body:has(#panel:not([hidden])) footer { left: calc((100vw - 458px + var(--side)) / 2); } }
 #time { display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 12px; width: 100%; padding: 8px 12px; border-radius: 18px; background: rgb(22 22 24 / 0.92); border: 1px solid var(--line); }
 #time .when { min-width: 212px; line-height: 1.3; }

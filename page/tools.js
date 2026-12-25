@@ -2,6 +2,7 @@
 import { get, post } from './api.js'
 import { projectNames } from './knobs.js'
 import { ask, askSure } from './menu.js'
+import { setupCard } from './setup.js'
 import { ago, BIN, h, icon, PC } from './ui.js'
 
 const TABS = { connectors: 'Connectors', plugins: 'Plugins', skills: 'Skills', schedule: 'Schedule', about: 'About you', account: 'Account and limits' }
@@ -202,7 +203,7 @@ export function createTools(board, { state, onClose, onUse, onOpenPage, say }) {
       const got = await get(`/tools?what=${what}`)
       if (mine === turn) body.replaceChildren(...draw[what](got).filter(Boolean))
     } catch (error) {
-      if (mine === turn) body.replaceChildren(info(error.message))
+      if (mine === turn) body.replaceChildren(state().hasClaude === false ? setupCard(true, say) : info(error.message))
     }
   }
 

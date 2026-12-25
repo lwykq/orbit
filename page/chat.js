@@ -2,6 +2,7 @@
 import { get, post } from './api.js'
 import { how, knobs, projectOf, sendFile, setHow } from './knobs.js'
 import { calendar } from './tokens.js'
+import { setupCard } from './setup.js'
 import { limitBars } from './tools.js'
 import { ago, h, icon, markdown, PC, short } from './ui.js'
 
@@ -256,7 +257,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       if (sent.isMissing) {
         bubble.remove()
         setBusy(false)
-        add(setupCard(true))
+        add(setupCard(true, say))
         return false
       }
       if (sent.isElsewhere) {
@@ -278,16 +279,6 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       return false
     }
   }
-
-  /** Claude Code is missing on this PC, or nobody is signed in there. */
-  const setupCard = isMissing =>
-    h(
-      'div',
-      { class: 'card' },
-      h('p', {}, isMissing ? `To talk to Claude you need Claude Code, a program from Anthropic. It is not on this ${PC} yet.` : `Claude Code is on this ${PC}, but nobody is signed in.`),
-      h('p', { class: 'quiet' }, isMissing ? 'A small window opens, gets it and lets you sign in. You need a paid Claude plan or API credit.' : 'A small window opens and lets you sign in with Anthropic. Then send your message again.'),
-      h('div', { class: 'row' }, h('button', { class: 'pill main', onclick: () => post('/setup', {}).then(({ ok }) => say(ok ? 'Look for the small window' : 'Get it at claude.com/claude-code'), error => say(error.message)) }, isMissing ? 'Get Claude Code' : 'Sign in')),
-    )
 
   const elsewhereCard = onCopy =>
     h(
@@ -336,7 +327,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       live = null
       setBusy(false)
       if (event.full !== undefined) drawFull(event.full)
-      if (event.needsLogin) add(setupCard(false))
+      if (event.needsLogin) add(setupCard(false, say))
       else if (event.error) add(h('div', { class: 'trouble' }, event.error))
       if (event.isStopped) add(h('div', { class: 'quiet' }, 'Stopped.'))
     }
@@ -383,9 +374,10 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
   const drawUsage = () => panel.querySelector('.usage')?.replaceWith(tokenLine() ?? '')
 
   function tokenLine() {
-    const { tokens, limits } = state()
+    const { tokens, limits, isExample } = state()
     const bars = limitBars(limits)
-    if (tokens.error || !tokens.peak) return bars && h('div', { class: 'usage' }, bars)
+    // Made-up numbers would look like your own here.
+    if (isExample || tokens.error || !tokens.peak) return bars && h('div', { class: 'usage' }, bars)
     return h(
       'div',
       { class: 'usage' },
@@ -425,6 +417,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       return
     }
     drawChat(page)
+    if (page.isNew && state().hasClaude === false) add(setupCard(true, say))
     if (page.isNew) return input.focus()
     status.textContent = 'Reading the chat'
     try {
