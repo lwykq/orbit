@@ -1,0 +1,36 @@
+# Builds the download from the code on this page and puts it under Releases. Started by hand under Actions.
+# GitHub also signs a note for the file that says which code it was made from. Anybody can check that:
+#   gh attestation verify Orbit-Setup.exe --repo lwykq/orbit
+name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: node --test tests/
+      - run: build.cmd
+        shell: cmd
+      - run: python tools/make_setup.py
+      - uses: actions/attest@v4
+        with:
+          subject-path: out/Orbit-Setup.exe
+      - name: Publish
+        run: |
+          version="$(python tools/make_setup.py --version)"
+          gh release create "v$version" out/Orbit-Setup.exe --title "Orbit $version" --notes-file ".github/releases/v$version.md" --target "$GITHUB_SHA"
+          sha256sum out/Orbit-Setup.exe

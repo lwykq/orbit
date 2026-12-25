@@ -1,0 +1,72 @@
+# Builds Orbit, runs all the tests, and installs and removes it like a new user would.
+name: Test
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", "pictures/**"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:  # only the newest version matters
+  group: test
+  cancel-in-progress: true
+jobs:
+  test:
+    runs-on: windows-latest
+    timeout-minutes: 12
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: node --test tests/
+      - run: .\build.cmd; if ($LASTEXITCODE) { exit 1 }; python tools/make_setup.py
+      - name: The licence of Node goes along
+        run: if (-not (Test-Path out\app\node-license.txt)) { "It's missing"; exit 1 }
+      - name: Get Claude Code the way the button does it
+        run: |
+          if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { "No winget here, can't test that"; exit 0 }
+          $p = Start-Process cmd "/c setup-claude.cmd < nul > setup.log 2>&1" -PassThru -WindowStyle Hidden
+          for ($i = 0; $i -lt 80; $i++) { Start-Sleep 3; $found = node -e "import('./chat.mjs').then(m => console.log(m.findClaude()))"; if ($found -ne "null") { break } }
+          Start-Sleep 5; Get-Content setup.log | Where-Object { $_ -match "\w" } | Select-Object -Last 12 | ForEach-Object { $_.Substring(0, [Math]::Min(160, $_.Length)) }
+          taskkill /t /f /pid $p.Id 2>$null; "found: $found"; if ($found -eq "null") { exit 1 }
+          exit 0
+      - name: One double-click, and it opens by itself
+        run: |
+          $p = Start-Process "$PWD\out\Orbit-Setup.exe" "/LOG=install.log" -PassThru; $null = $p.Handle
+          if (-not $p.WaitForExit(90000)) { "It waits for something"; Get-Content install.log -Tail 40; exit 1 }
+          "exit $($p.ExitCode)"; if ($p.ExitCode) { Get-Content install.log -Tail 40; exit 1 }
+          Start-Sleep 25
+          Get-Process "Orbit", node, msedgewebview2 -ErrorAction SilentlyContinue | Format-Table Name, Id, Path
+          if (-not (Get-Process "Orbit" -ErrorAction SilentlyContinue)) { "It didn't open"; exit 1 }
+          Get-ChildItem "$env:LOCALAPPDATA\Programs\lwykq\Orbit" | Format-Table Name, Length
+          $known = Get-Content "$env:LOCALAPPDATA\lwykq\Orbit\server.json" | ConvertFrom-Json
+          $data = Invoke-RestMethod "http://127.0.0.1:$($known.port)/data" -Headers @{ "x-key" = $known.key }
+          "$($data.title): $($data.pages.Count) stars, made up: $($data.isExample)"; if (-not $data.isExample) { exit 1 }
+          if (-not (Test-Path "$([Environment]::GetFolderPath('Desktop'))\Orbit.lnk")) { "No icon on the desktop"; exit 1 }
+      - name: A picture of it
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $all = [Windows.Forms.Screen]::PrimaryScreen.Bounds; $b = New-Object Drawing.Bitmap $all.Width, $all.Height
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size); $b.Save("$PWD\out\screen.png")
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/screen.png
+          archive: false  # so the browser can show it
+      - name: Put the same version over it while it's open
+        run: |
+          $p = Start-Process "$PWD\out\Orbit-Setup.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=again.log" -PassThru; $null = $p.Handle
+          if (-not $p.WaitForExit(90000)) { "It waits for something"; Get-Content again.log -Tail 40; exit 1 }
+          "exit $($p.ExitCode)"; if ($p.ExitCode) { Get-Content again.log -Tail 40; exit 1 }
+          if (Get-Process "Orbit" -ErrorAction SilentlyContinue) { "The old one is still open"; exit 1 }
+      - name: Remove it
+        run: |
+          $it = "$env:LOCALAPPDATA\Programs\lwykq\Orbit"
+          $p = Start-Process "$it\unins000.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -PassThru
+          if (-not $p.WaitForExit(60000)) { "It waits for something"; exit 1 }
+          Start-Sleep 5
+          $left = @($it, "$env:LOCALAPPDATA\lwykq\Orbit", "$([Environment]::GetFolderPath('Desktop'))\Orbit.lnk") | Where-Object { Test-Path $_ }
+          "left: $left"; if ($left) { exit 1 }
