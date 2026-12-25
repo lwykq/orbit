@@ -58,14 +58,16 @@ namespace Orbit
             if (id.Length > 120) id = id.Substring(0, 60) + id.Substring(id.Length - 60);
             ShowYourself = RegisterWindowMessage(id);
             bool isFirst;
+            // "--quit" asks it to close instead. The setup does that before it puts a new version in.
+            bool isGoodbye = Array.IndexOf(args, "--quit") >= 0;
             using (new Mutex(true, "Local\\" + id, out isFirst))
             {
                 if (!isFirst)
                 {
                     AllowSetForegroundWindow(-1);
-                    PostMessage((IntPtr)0xFFFF, ShowYourself, IntPtr.Zero, IntPtr.Zero);
-                    return;
+                    PostMessage((IntPtr)0xFFFF, ShowYourself, (IntPtr)(isGoodbye ? 1 : 0), IntPtr.Zero);
                 }
+                if (!isFirst || isGoodbye) return;
                 SetCurrentProcessExplicitAppUserModelID(id);
                 Application.EnableVisualStyles();
                 Application.SetCompatibleTextRenderingDefault(false);
@@ -118,6 +120,7 @@ namespace Orbit
         {
             if (m.Msg == Program.ShowYourself && Program.ShowYourself != 0)
             {
+                if (m.WParam == (IntPtr)1) { Close(); return; }
                 if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Maximized;
                 Activate();
             }
