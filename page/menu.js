@@ -36,7 +36,7 @@ export function openMenu(items, { x, y, isAbove = false }) {
                   item.act()
                 },
               },
-              item.icon ? icon(item.icon) : h('i'),
+              item.icon ? icon(item.icon) : h('i', item.dot ? { class: 'dot', style: { '--tint': item.dot } } : {}),
               h('span', {}, item.name, item.about && h('small', {}, item.about)),
               item.isOn ? icon('check') : item.more !== undefined ? h('em', {}, '›') : item.key && h('em', {}, item.key),
             ),
@@ -70,7 +70,8 @@ addEventListener(
   true,
 )
 
-function ask(title, inside, yes, isBad, read) {
+/** A small window with something to fill in. `read` gives the answer after a yes. */
+export function ask(title, inside, yes, isBad, read) {
   return new Promise(resolve => {
     const box = h(
       'dialog',

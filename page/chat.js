@@ -1,12 +1,13 @@
 // The panel on the right: a chat you can read and go on with, or one of Claude's notes.
 import { get, post } from './api.js'
-import { how, knobs, sendFile } from './knobs.js'
+import { how, knobs, projectOf, sendFile, setHow } from './knobs.js'
 import { calendar } from './tokens.js'
+import { limitBars } from './tools.js'
 import { ago, h, icon, markdown, short } from './ui.js'
 
 const MAX_PICTURE = 5_000_000
 
-const readFile = file =>
+export const readFile = file =>
   new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve({ name: file.name, type: file.type, data: String(reader.result).split(',')[1], url: reader.result })
@@ -127,7 +128,7 @@ export function composer({ form, box, button, onSend, onStop, isNew = false, sta
   form.addEventListener('drop', event => (event.preventDefault(), add([...event.dataTransfer.files])))
   // Newest folder first, each one once.
   const folders = () => [...new Set(state().pages.filter(page => page.folder).sort((a, b) => b.at - a.at).map(page => page.folder))]
-  form.append(knobs({ folders, isNew, onFiles: add }))
+  form.append(knobs({ folders, isNew, onFiles: add, state }))
   drawButton()
   return { setBusy: next => ((isBusy = next), drawButton()), focus: () => box.focus(), fill }
 }
@@ -200,7 +201,24 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     )
   }
 
-  const answer = (ask, isAllowed, answers) => post('/answer', { id: ask.id, isAllowed, answers }).catch(error => say(error.message))
+  const answer = (ask, isAllowed, answers, more = {}) => post('/answer', { id: ask.id, isAllowed, answers, ...more }).catch(error => say(error.message))
+
+  /** The yes and no under a question. A no can say what to do instead. */
+  function yesOrNo(ask, yes, no, isRepeatable) {
+    const words = h('input', { placeholder: 'What should Claude do instead?', 'aria-label': 'What should Claude do instead?' })
+    const form = h('form', { class: 'add', hidden: true, onsubmit: event => (event.preventDefault(), answer(ask, false, undefined, { words: words.value })) }, words, h('button', { class: 'pill' }, 'Send'))
+    return [
+      h(
+        'div',
+        { class: 'row wrap' },
+        h('button', { class: 'pill main', onclick: () => answer(ask, true) }, yes),
+        isRepeatable && h('button', { class: 'pill', title: /^(Bash|PowerShell)$/.test(ask.tool) ? 'Only this very same command' : 'The same tool, in this chat only', onclick: () => answer(ask, true, undefined, { isAlways: true }) }, 'Always in this chat'),
+        h('button', { class: 'pill', onclick: () => answer(ask, false) }, no),
+        h('button', { class: 'pill', onclick: () => ((form.hidden = !form.hidden), words.focus()) }, 'Something else…'),
+      ),
+      form,
+    ]
+  }
 
   /** Claude thought something out and wants to start. */
   const planCard = ask =>
@@ -209,7 +227,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       { class: 'card', 'data-ask': ask.id },
       h('p', {}, h('strong', {}, 'Claude has a plan')),
       h('div', { class: 'theirs plan' }, markdown(ask.detail)),
-      h('div', { class: 'row' }, h('button', { class: 'pill main', onclick: () => answer(ask, true) }, 'Do it'), h('button', { class: 'pill', onclick: () => answer(ask, false) }, 'Not yet')),
+      yesOrNo(ask, 'Do it', 'Not yet', false),
     )
 
   const askCard = ask =>
@@ -222,7 +240,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
           { class: 'card', 'data-ask': ask.id },
           h('p', {}, 'Claude wants to use ', h('strong', {}, ask.name), ask.label && `: ${ask.label}`),
           h('pre', {}, h('code', {}, ask.detail)),
-          h('div', { class: 'row' }, h('button', { class: 'pill main', onclick: () => answer(ask, true) }, 'Allow'), h('button', { class: 'pill', onclick: () => answer(ask, false) }, 'Don’t allow')),
+          yesOrNo(ask, 'Allow', 'Don’t allow', true),
         )
 
   async function send(text, pictures, isCopy = isCopying) {
@@ -232,7 +250,9 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     thread.scrollTop = thread.scrollHeight
     setBusy(true, 'Starting')
     try {
-      const sent = await post('/say', { id: page.isNew ? null : page.session, text, images: pictures.map(({ type, data }) => ({ type, data })), isCopy, ...how, folder: page.isNew ? how.folder : '' })
+      const project = page.isNew ? how.project : state().projects?.[page.group] ? page.group : ''
+      const folder = !page.isNew ? '' : project ? projectOf(state(), project).folder : how.folder
+      const sent = await post('/say', { id: page.isNew ? null : page.session, text, images: pictures.map(({ type, data }) => ({ type, data })), isCopy, ...how, folder, project })
       if (sent.isMissing) {
         bubble.remove()
         setBusy(false)
@@ -247,6 +267,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       }
       if (open !== page) return true
       isCopying = false
+      if (page.isNew) setHow({ project: '' })
       if (page.isNew || isCopy) Object.assign(open = { ...page }, { id: sent.chat, session: sent.chat, isNew: false, title: isCopy ? `${page.title} (copy)` : text.slice(0, 60) || 'Picture' })
       drawTitle()
       return true
@@ -279,9 +300,8 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     )
 
   function hear(event) {
-    if (event.type === 'done') onChange(event.chat, event)
+    if (event.type === 'done') onChange()
     if (open === null || event.chat !== open.session) {
-      if (event.type === 'ask') say('Claude has a question in another chat')
       return
     }
     if (event.commands) state().commands = event.commands
@@ -311,9 +331,11 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       setBusy(true, 'Waiting for you')
     }
     if (event.type === 'answered') thread.querySelector(`[data-ask="${CSS.escape(event.id)}"]`)?.remove()
+    if (event.type === 'limits') drawUsage()
     if (event.type === 'done') {
       live = null
       setBusy(false)
+      if (event.full !== undefined) drawFull(event.full)
       if (event.needsLogin) add(setupCard(false))
       else if (event.error) add(h('div', { class: 'trouble' }, event.error))
       if (event.isStopped) add(h('div', { class: 'quiet' }, 'Stopped.'))
@@ -350,9 +372,20 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     return others.length === 0 ? null : h('div', { class: 'near' }, h('small', { class: 'tag' }, 'Linked'), others.map(other => h('button', { class: 'choice', onclick: () => onOpenPage(other.id) }, other.title)))
   }
 
+  /** How full this chat is. When it gets full, Claude Code sums it up. You can also do that yourself. */
+  function drawFull(full) {
+    const percent = Math.min(100, Math.max(1, Math.round(full * 100)))
+    const button = h('button', { type: 'button', class: `knob full${percent >= 80 ? ' high' : ''}`, title: 'How full this chat is. Click to make room.', onclick: () => input.fill('/compact', []) }, `${percent}% full`)
+    panel.querySelector('.knob.full')?.remove()
+    panel.querySelector('.composer .knobs')?.append(button)
+  }
+
+  const drawUsage = () => panel.querySelector('.usage')?.replaceWith(tokenLine() ?? '')
+
   function tokenLine() {
-    const { tokens } = state()
-    if (tokens.error || !tokens.peak) return null
+    const { tokens, limits } = state()
+    const bars = limitBars(limits)
+    if (tokens.error || !tokens.peak) return bars && h('div', { class: 'usage' }, bars)
     return h(
       'div',
       { class: 'usage' },
@@ -360,6 +393,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       h('div', {}, h('b', {}, short(tokens.days[tokens.today] ?? 0)), ' today'),
       h('div', {}, h('b', {}, short(tokens.total)), ' lifetime'),
       h('div', {}, h('b', {}, String(tokens.current)), ' day streak'),
+      bars,
     )
   }
 
@@ -415,7 +449,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     show,
     hear,
     start: async (text, pictures) => {
-      const page = { kind: 'chat', isNew: true, id: null, session: null, group: 'New chat', title: 'New chat', at: Date.now(), waits: '' }
+      const page = { kind: 'chat', isNew: true, id: null, session: null, group: how.project || 'New chat', title: 'New chat', at: Date.now(), waits: '' }
       await show(page)
       if (text === undefined || (await send(text, pictures))) return true
       // The words wait in the box of this chat, not in the one below the galaxy.
@@ -435,6 +469,8 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
       add(h('div', { class: 'quiet' }, 'Your next message goes on in a copy. This chat stays as it is.'))
       input?.focus()
     },
+    /** Puts words into the message box, to change them and send them again. */
+    write: text => (input?.fill(text, []), input?.focus()),
     /** Shows a new name or group without loading the chat again. */
     sync: page => {
       if (open === null || page === undefined || open.id !== page.id) return

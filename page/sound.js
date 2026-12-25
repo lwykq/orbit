@@ -66,6 +66,22 @@ export const sound = {
     else loud?.gain.setTargetAtTime(0, audio.currentTime, 0.15)
     return isOn
   },
+  /** Two soft bells: Claude is done, or asks something. */
+  ring() {
+    if (!isOn || audio === null) return
+    ;[784, 1175].forEach((tone, i) => {
+      const at = audio.currentTime + i * 0.13
+      const wave = audio.createOscillator()
+      const gain = audio.createGain()
+      wave.frequency.value = tone
+      gain.gain.setValueAtTime(0.0001, at)
+      gain.gain.exponentialRampToValueAtTime(0.12, at + 0.02)
+      gain.gain.exponentialRampToValueAtTime(0.0001, at + 0.9)
+      wave.connect(gain).connect(loud)
+      wave.start(at)
+      wave.stop(at + 1)
+    })
+  },
   /** Browsers allow sound only after the first click or key. */
   wake: () => isOn && start(),
   fly: () => sweep(180, 900, 1.1, 0.35),

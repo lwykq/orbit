@@ -37,6 +37,13 @@ const PATHS = {
   trash: 'M4 6h12M8 6V4h4v2M5.500 6l.800 10h7.400l.800-10M8.500 9v4M11.500 9v4',
   copy: 'M7 7h9v9H7zM4 13V4h9',
   branch: 'M6 4v12M6 11c0-3 8-1 8-5M14 4.500a1.500 1.500 0 1 0 .01 0M6 16h.01',
+  search: 'M9 4a5 5 0 1 0 .01 0M12.800 12.800L16.500 16.500',
+  side: 'M3.500 4.500h13v11h-13zM8 4.500v11',
+  file: 'M5.500 3h6l3.500 3.500V17h-9.500zM11.500 3v3.500H15',
+  save: 'M10 4v8M6.500 9l3.500 3.500L13.500 9M4 16h12',
+  tools: 'M4 6h7M15 6h1M4 14h1M9 14h7M13 4v4M7 12v4',
+  screen: 'M3 4.500h14v11H3zM6 8l2.500 2L6 12M10.500 12.500H14',
+  diff: 'M10 4v7M6.500 7.500h7M6.500 15h7',
   check: 'M4.500 10.500l3.500 3.500 7.500-8',
 }
 
@@ -113,7 +120,9 @@ export function markdown(text) {
       i += 1
       const code = take(next => !next.trim().startsWith(fence[1]))
       i += 1
-      out.push(h('pre', {}, h('code', {}, code.join('\n'))))
+      const words = code.join('\n')
+      const button = h('button', { type: 'button', class: 'copy', onclick: () => navigator.clipboard.writeText(words).then(() => ((button.textContent = 'Copied'), setTimeout(() => (button.textContent = 'Copy'), 1500))) }, 'Copy')
+      out.push(h('div', { class: 'code' }, h('small', {}, fence[2]), button, h('pre', {}, h('code', {}, words))))
     } else if (line.trim() === '') i += 1
     else if (heading !== null) {
       i += 1

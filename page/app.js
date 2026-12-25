@@ -1,11 +1,14 @@
 import { get, listen, post } from './api.js'
 import { composer, createPanel } from './chat.js'
-import { createGalaxy } from './galaxy.js'
+import { COLORS, createGalaxy } from './galaxy.js'
 import { createHistory } from './history.js'
-import { setHow } from './knobs.js'
+import { how, projectNames, projectOf, setHow, usualHow } from './knobs.js'
 import { askSure, askWords, openMenu } from './menu.js'
+import { createProject, newProject } from './project.js'
+import { createSide } from './side.js'
 import { sound } from './sound.js'
 import { calendar, lastDays, nice } from './tokens.js'
+import { createTools } from './tools.js'
 import { ago, h, icon, many, markdown, short } from './ui.js'
 
 const DAY = 86_400_000
@@ -26,18 +29,40 @@ let isPaused = isStill
 let listOpen = false
 const since = Number(localStorage.getItem('lastVisit') ?? 0)
 
-/** A short line at the bottom, with a way back if there is one. */
-const say = (words, undo) => {
-  $('note').replaceChildren(words, undo ? h('button', { onclick: () => ($('note').classList.remove('on'), undo()) }, 'Undo') : '')
+/** A short line at the bottom, with something to click if there is one. */
+const say = (words, act, label = 'Undo') => {
+  $('note').replaceChildren(words, act ? h('button', { onclick: () => ($('note').classList.remove('on'), act()) }, label) : '')
   $('note').classList.add('on')
   clearTimeout(say.timer)
-  say.timer = setTimeout(() => $('note').classList.remove('on'), undo ? 7000 : 3200)
+  say.timer = setTimeout(() => $('note').classList.remove('on'), act ? 7000 : 3200)
+}
+
+/** Chats where Claude finished something you have not seen yet. */
+const unread = new Set(JSON.parse(localStorage.getItem('unread') ?? '[]'))
+function setUnread(id, isNew) {
+  if (unread.has(id) === isNew) return
+  unread[isNew ? 'add' : 'delete'](id)
+  localStorage.setItem('unread', JSON.stringify([...unread].slice(-200)))
 }
 
 const pageOf = id => data.pages.findIndex(page => page.id === id || (page.session !== undefined && page.session === id))
 
 const galaxy = createGalaxy(canvas, { isStill, onPick: pick, onHover: showTip, onFrame: placeLabels })
 const panel = createPanel($('panel'), { state: () => data, onClose: goBack, onOpenPage: openPage, onChange: () => refresh(), onMenu: (page, button) => openMenu(pageMenu(data.pages[pageOf(page.id)] ?? page), { x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom + 4 }), say })
+
+const colorOf = name => galaxy.groups().find(group => group.name === name)?.color ?? 0
+const at = button => ({ x: button.getBoundingClientRect().left, y: button.getBoundingClientRect().bottom + 4 })
+const project = createProject($('panel'), {
+  state: () => data, colorOf, onClose: goBack, onOpenPage: openPage, onChange: () => refresh(), say,
+  onSend: (name, text, pictures) => newChat(text, pictures, name),
+  onAsk: async (name, text) => (await newChat(undefined, [], name), panel.write(text)),
+  onMenu: (name, button) => openMenu(groupMenu(name), at(button)),
+})
+const tools = createTools(board, { state: () => data, onClose: closeBoard, onOpenPage: id => openPage(id), onUse: async text => (await newChat(), panel.write(text)), say })
+const side = createSide($('side'), {
+  state: () => data, isNew: id => unread.has(id), onTools: () => openTools(), groups: () => galaxy.groups(), onOpenGroup: name => openGroup(name), onOpenPage: id => openPage(id), onNew: () => newChat(), onNewProject: makeProject, onList: openList,
+  onMove: (id, name) => ((page) => page && page.group !== name && moveTo(page, name))(data.pages[pageOf(id)]),
+})
 
 const past = createHistory($('time'), { galaxy, state: () => data, onClose: () => document.body.classList.remove('in-past') })
 
@@ -46,8 +71,9 @@ const past = createHistory($('time'), { galaxy, state: () => data, onClose: () =
 /** Room for what covers the galaxy, so the open star is never under a panel. */
 function shift() {
   if (innerWidth < 900) return [0, 0.1]
-  if (panel.isOpen() || listOpen) return [document.body.classList.contains('wide') ? -0.5 : -0.24, 0.03]
-  return [0, 0.1]
+  const left = side.isOpen() ? 0.12 : 0
+  if (panel.isOpen() || project.isOpen() || listOpen) return [(document.body.classList.contains('wide') ? -0.5 : -0.24) + left, 0.03]
+  return [left, 0.1]
 }
 
 function look(isSame = false) {
@@ -60,15 +86,49 @@ function look(isSame = false) {
   const from = view.page !== null ? (data.pages[page]?.group ?? 'Galaxy') : 'Galaxy'
   $('back').textContent = `← ${from}`
   drawLabels()
+  side.draw(view)
 }
 
-function openGroup(name) {
+/** Closes what is open on the right: a chat, a project or the list. */
+function closeRight() {
+  panel.close()
+  project.close()
+  listOpen = false
+  $('panel').hidden = true
+}
+
+/** The model a project starts with counts as long as you are in it. After that, yours is back. */
+let mine = null
+function useModelOf(name) {
+  const own = name === null ? {} : usualHow(data, name)
+  if (Object.keys(own).length > 0) {
+    mine ??= { model: how.model, effort: how.effort, mode: how.mode }
+    setHow(own)
+  } else if (mine !== null) {
+    setHow(mine)
+    mine = null
+  }
+}
+
+/** Flies to a project and opens its page. Claude's notes are only stars. */
+function openGroup(name, part) {
+  past.close()
   sound.fly()
   closeBoard()
+  closeRight()
   view = { group: name, page: null, found: null }
-  panel.close()
-  listOpen = false
+  useModelOf(name)
+  if (name !== null && data.pages.every(page => page.group !== name || page.kind === 'chat')) project.show(name, part)
+  if (innerWidth < 900 && side.isOpen()) side.toggle(view)
   look()
+}
+
+async function makeProject() {
+  const name = await newProject(say)
+  if (name === null) return null
+  await refresh()
+  openGroup(name, 'words')
+  return name
 }
 
 /** Opens a chat or note, at a certain message if `idea` is given. */
@@ -78,8 +138,12 @@ function openPage(id, idea) {
   past.close()
   sound.fly()
   closeBoard()
+  project.close()
   listOpen = false
+  setUnread(page.id, false)
   view = { group: page.group, page: page.id, found: null }
+  useModelOf(page.group)
+  if (innerWidth < 900 && side.isOpen()) side.toggle(view)
   const shown = panel.show(page, idea)
   look()
   return shown
@@ -89,14 +153,12 @@ function goBack() {
   if (!board.hidden) return closeBoard()
   if (past.isOpen()) return past.close()
   sound.back()
-  if (listOpen) {
-    listOpen = false
-    view.found = null
-    $('panel').hidden = true
-  } else if (panel.isOpen()) {
-    panel.close()
-    view = { group: view.page === null ? null : view.group, page: null, found: null }
-  } else view = { group: null, page: null, found: null }
+  // From a chat you come back to its project.
+  const from = panel.isOpen() ? view.group : null
+  closeRight()
+  if (from !== null) return openGroup(from)
+  view = { group: null, page: null, found: null }
+  useModelOf(null)
   look()
 }
 
@@ -104,14 +166,19 @@ function pick(what) {
   if (!galaxy.isOut()) return skipHello()
   if (what.kind === 'page') openPage(data.pages[what.page].id, what.idea === null ? undefined : data.pages[what.page].ideas[what.idea])
   else if (what.kind === 'hole') openBoard()
-  else if (view.group !== null || panel.isOpen() || listOpen) goBack()
+  else if (view.group !== null || panel.isOpen() || project.isOpen() || listOpen) goBack()
 }
 
-async function newChat(text, pictures) {
+async function newChat(text, pictures, name = how.project) {
   past.close()
   closeBoard()
+  project.close()
   listOpen = false
-  view = { group: null, page: null, found: null }
+  // A made-up project has no place for a real chat.
+  const inside = name && !(data.isExample && !data.projects?.[name]?.isOwn) ? name : ''
+  view = { group: inside || null, page: null, found: null }
+  useModelOf(inside || null)
+  setHow({ project: inside })
   const sent = panel.start(text, pictures)
   document.body.classList.add('wide')
   look()
@@ -172,12 +239,21 @@ async function copyChat(page) {
   await copy(messages.filter(one => one.text).map(one => `${one.role === 'user' ? 'Me' : 'Claude'}:\n${one.text}`).join('\n\n'), 'The whole chat is copied')
 }
 
-const chatGroups = () => [...new Set(data.pages.filter(page => page.kind === 'chat').map(page => page.group))].sort()
+async function saveChat(page) {
+  const { messages } = await get(`/chat?id=${encodeURIComponent(page.id)}&whole=1`)
+  const text = [`# ${page.title}`, ...messages.filter(one => one.text).map(one => `**${one.role === 'user' ? 'Me' : 'Claude'}:**\n\n${one.text}`)].join('\n\n')
+  const link = h('a', { href: URL.createObjectURL(new Blob([text], { type: 'text/markdown' })), download: `${page.title.replace(/[<>:"/\\|?*]/g, ' ').trim() || 'Chat'}.md` })
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 10_000)
+  say('Saved in your downloads')
+}
+
+const chatGroups = () => projectNames(data).sort()
 
 const groupChoices = page => [
   ...(page.group === page.home ? [] : [{ name: page.home, about: 'Where it was first', icon: 'folder', act: () => moveTo(page, '') }]),
-  ...chatGroups().filter(group => group !== page.group && group !== page.home).map(group => ({ name: group, icon: 'folder', act: () => moveTo(page, group) })),
-  { name: 'New group…', icon: 'in', act: async () => ((name) => name && moveTo(page, name))(await askWords({ title: 'Name of the new group', yes: 'Move there' })) },
+  ...chatGroups().filter(group => group !== page.group && group !== page.home).map(group => ({ name: group, dot: COLORS[colorOf(group)].css, act: () => moveTo(page, group) })),
+  { name: 'New project…', icon: 'in', act: async () => ((name) => name && moveTo(page, name))(await newProject(say)) },
 ]
 
 function pageMenu(page) {
@@ -188,41 +264,62 @@ function pageMenu(page) {
     { name: 'Rename', icon: 'edit', key: 'F2', act: () => rename(page) },
     { name: 'Move to', icon: 'move', more: () => groupChoices(page) },
     null,
+    { name: 'What changed', icon: 'diff', act: () => openChanges(page) },
     ...(page.isExample ? [] : [
       { name: 'Go on in a copy', icon: 'branch', act: async () => (view.page !== page.id && (await openPage(page.id)), panel.copyNext()) },
       { name: 'Open its folder', icon: 'folder', act: () => change('/folder', { id: page.id }) },
+      { name: 'Go on in a terminal', icon: 'screen', act: () => change('/terminal', { id: page.id }) },
     ]),
     { name: 'Copy the whole chat', icon: 'copy', act: () => copyChat(page) },
+    { name: 'Save it as a file', icon: 'save', act: () => saveChat(page).catch(error => say(error.message)) },
     null,
     { name: 'Archive', icon: 'archive', act: () => archive(page) },
     { name: 'Delete', icon: 'trash', key: 'Del', isBad: true, act: () => remove(page) },
   ]
 }
 
+async function dropProject(name, count) {
+  const text = `${count === 0 ? 'It has no chats.' : `Its ${many(count, 'chat')} stay${count === 1 ? 's' : ''}, only the project goes.`} Its instructions and to-dos are gone for good, its files go to the Recycle Bin. The folder on your PC stays.`
+  if (!(await askSure({ title: `Delete “${name}”?`, text, yes: 'Delete', isBad: true }))) return
+  if (view.group === name) (closeRight(), (view = { group: null, page: null, found: null }))
+  await change('/project-delete', { name }, 'Deleted')
+  look()
+}
+
 function groupMenu(name) {
   const chats = data.pages.filter(page => page.group === name && page.kind === 'chat')
   const open = { name: 'Fly there', icon: 'go', act: () => openGroup(name) }
-  if (chats.length === 0) return [open]
-  const { folder } = chats.sort((a, b) => b.at - a.at)[0]
+  if (chats.length === 0 && data.pages.some(page => page.group === name)) return [open]
+  const { isOwn } = projectOf(data, name)
   return [
-    open,
-    ...(folder ? [{ name: 'New chat here', icon: 'in', act: () => (setHow({ folder }), newChat()) }] : []),
+    ...(view.group === name && project.isOpen() ? [] : [{ ...open, name: 'Open' }]),
+    { name: 'New chat here', icon: 'in', act: () => newChat(undefined, [], name) },
+    { name: 'Instructions', icon: 'edit', act: () => openGroup(name, 'words') },
+    { name: 'Files', icon: 'file', act: () => openGroup(name, 'files') },
+    { name: 'To-do', icon: 'check', act: () => openGroup(name, 'todos') },
+    null,
+    { name: 'Color', dot: COLORS[colorOf(name)].css, more: () => COLORS.map((color, i) => ({ name: color.name, dot: color.css, isOn: i === colorOf(name), act: () => change('/project', { name, change: { color: i } }) })) },
     {
       name: 'Rename', icon: 'edit', act: async () => {
-        const to = await askWords({ title: 'Rename this group', value: name })
+        const to = await askWords({ title: 'Rename this project', value: name })
         if (!to || to === name) return
+        if (projectNames(data).includes(to)) return say('There is already a project with that name.')
         if (view.group === name) view.group = to
+        project.renamed(project.name() === name ? to : project.name())
         await change('/group', { from: name, to })
         look()
       },
     },
+    ...(isOwn ? [null, { name: 'Delete the project', icon: 'trash', isBad: true, act: () => dropProject(name, chats.length) }] : []),
   ]
 }
 
 const skyMenu = () => [
-  { name: 'New chat', icon: 'in', act: () => newChat() },
-  { name: 'All chats', icon: 'copy', key: '/', act: () => openList() },
+  { name: 'New chat', icon: 'edit', key: 'Ctrl N', act: () => newChat() },
+  { name: 'New project', icon: 'in', act: makeProject },
+  { name: 'Search', icon: 'search', key: 'Ctrl K', act: () => openList() },
   { name: 'Archived chats', icon: 'archive', act: () => openList('archived') },
+  { name: 'Tools', icon: 'tools', key: 'Ctrl ,', act: () => openTools() },
   null,
   { name: 'Back to the start view', icon: 'reset', act: () => deeds.reset() },
   { name: 'Play how it grew', icon: 'history', key: 'T', act: () => deeds.history() },
@@ -237,13 +334,14 @@ function menuFor(target, x, y) {
   const id = target.closest('[data-page]')?.dataset.page
   const group = target.closest('[data-group]')?.dataset.group
   if (picked !== '' && target.closest('#panel, #board')) return [{ name: 'Copy', icon: 'copy', act: () => copy(picked) }]
-  if (line?.words) return [{ name: 'Copy this message', icon: 'copy', act: () => copy(line.words) }, null, ...pageMenu(panel.current()).filter(item => item !== null && /copy|chat/.test(item.name))]
+  if (line?.words) return [{ name: 'Copy this message', icon: 'copy', act: () => copy(line.words) }, ...(line.matches('.mine') && !panel.current().isExample ? [{ name: 'Change it and send it again', icon: 'edit', act: () => panel.write(line.words) }] : []), null, ...pageMenu(panel.current()).filter(item => item !== null && /copy|chat|file/.test(item.name))]
   if (id !== undefined && pageOf(id) !== -1) return pageMenu(data.pages[pageOf(id)])
   if (group !== undefined) return groupMenu(group)
   if (target === canvas) {
     const what = galaxy.under(x, y)
     return what.kind === 'page' ? pageMenu(data.pages[what.page]) : skyMenu()
   }
+  if (target.closest('#panel .head') && project.isOpen()) return groupMenu(project.name())
   if (target.closest('#panel .head') && panel.isOpen() && !panel.current().isNew) return pageMenu(panel.current())
   return null
 }
@@ -261,13 +359,13 @@ addEventListener('contextmenu', event => {
 
 let tags = []
 
-const wordFor = group => (data.pages[group.members[0]].kind === 'note' ? 'note' : 'chat')
+const wordFor = group => (data.pages[group.members[0]]?.kind === 'note' ? 'note' : 'chat')
 
 function drawLabels() {
   const isInside = view.group !== null
   const groupTags = isInside ? [] : galaxy.groups().map(group => ({
     at: () => group.at.map(n => n * 1.02),
-    element: h('button', { class: 'group', 'data-group': group.name, tabindex: -1, onclick: () => openGroup(group.name) }, h('b', {}, group.name), h('small', {}, many(group.members.length, wordFor(group)))),
+    element: h('button', { class: 'group', 'data-group': group.name, tabindex: -1, onclick: () => openGroup(group.name) }, h('b', {}, group.name), h('small', {}, group.members.length === 0 ? 'New project' : many(group.members.length, wordFor(group)))),
     rank: 0,
     group,
   }))
@@ -297,11 +395,11 @@ function placeLabels(now) {
     counted = now
   }
   // Nothing may shine through the open panel.
-  const taken = $('panel').hidden ? [] : [$('panel').getBoundingClientRect()]
+  const taken = [$('panel'), $('side')].filter(one => !one.hidden).map(one => one.getBoundingClientRect())
   for (const { element, at, below, wide, high, group } of tags) {
     const down = at === null ? 0 : (below?.() ?? 9)
     let isThere = galaxy.isOut()
-    if (group !== undefined) {
+    if (group !== undefined && group.members.length > 0) {
       const count = galaxy.grown(group)
       if (element.count !== count) element.lastChild.textContent = many((element.count = count), wordFor(group))
       isThere &&= count > 0
@@ -423,6 +521,7 @@ let redrawList = () => {}
 function openList(filter = 'all') {
   closeBoard()
   panel.close()
+  project.close()
   listOpen = true
   view = { group: null, page: null, found: null }
   const filters = {
@@ -518,13 +617,37 @@ function punchCard(hours) {
   return h('div', { class: 'punch' }, [1, 2, 3, 4, 5, 6, 0].map(day), h('span'), [0, 6, 12, 18].map(hour => h('span', { class: 'hour' }, `${String(hour).padStart(2, '0')}:00`)))
 }
 
-function openBoard() {
-  if (!board.hidden) return closeBoard()
+/** What the big window in the middle shows: 'home', 'tools', 'changes', or nothing. */
+let onBoard = null
+
+function showBoard(what) {
   past.close()
   sound.fly()
-  panel.close()
-  listOpen = false
-  view = { group: null, page: null, found: null }
+  if (what !== 'changes') {
+    closeRight()
+    view = { group: null, page: null, found: null }
+  }
+  onBoard = what
+  board.setAttribute('aria-label', { home: 'Home', tools: 'Tools', changes: 'What changed' }[what])
+  board.hidden = false
+  document.body.classList.add('at-home')
+  look()
+  board.scrollTop = 0
+}
+
+function openTools(tab) {
+  if (onBoard === 'tools' && tab === undefined) return closeBoard()
+  tools.show(tab)
+  showBoard('tools')
+}
+
+function openChanges(page) {
+  tools.showChanges(page).catch(error => say(error.message))
+  showBoard('changes')
+}
+
+function openBoard() {
+  if (onBoard === 'home') return closeBoard()
   const { pages, links, tokens } = data
   const chats = pages.filter(page => page.kind === 'chat')
   const notes = pages.filter(page => page.kind === 'note')
@@ -532,7 +655,7 @@ function openBoard() {
   const askedAll = chats.reduce((sum, page) => sum + page.asked, 0)
   const madeWeek = chats.filter(page => page.made > Date.now() - 7 * DAY).length
   const linkCount = pages.map((page, i) => ({ page, value: links.filter(pair => pair.includes(i)).length }))
-  const groups = galaxy.groups().map(group => ({ label: group.name, value: group.members.reduce((sum, i) => sum + pages[i].asked, 0), go: () => openGroup(group.name) }))
+  const groups = galaxy.groups().filter(group => group.members.length > 0).map(group => ({ label: group.name, value: group.members.reduce((sum, i) => sum + pages[i].asked, 0), go: () => openGroup(group.name) }))
   const hasTokens = !tokens.error && tokens.peak > 0
   const week = hasTokens ? lastDays(tokens, 8) : []
   const month = hasTokens ? lastDays(tokens, 30) : []
@@ -545,7 +668,7 @@ function openBoard() {
     h(
       'div',
       { class: 'tiles' },
-      tile('#f97316', String(chats.length), 'Chats', `in ${many(groups.length - (notes.length > 0 ? 1 : 0), 'group')}`, madeWeek > 0 && `+${madeWeek} this week`, countDays(chats.map(page => page.made), 8)),
+      tile('#f97316', String(chats.length), 'Chats', `in ${many(groups.length - (notes.length > 0 ? 1 : 0), 'project')}`, madeWeek > 0 && `+${madeWeek} this week`, countDays(chats.map(page => page.made), 8)),
       tile('#22c58b', String(askedAll), 'Things you asked', 'across all chats', `${(askedAll / Math.max(chats.length, 1)).toFixed(1)} / chat`, countDays(asked, 8)),
       tile('#3b82f6', String(notes.length), 'Notes', 'what Claude remembers', many(links.length, 'link'), countDays(notes.map(page => page.at), 8)),
       tile('#a855f7', hasTokens ? short(tokens.total) : tokens.error ? '?' : '0', 'Lifetime tokens', hasTokens ? `peak day ${short(tokens.peak)}` : String(tokens.error ?? 'none yet'), hasTokens && `${short(tokens.days[tokens.today] ?? 0)} today`, { counts: week.map(day => day.tokens), titles: week.map(day => `${nice(day.day)}: ${short(day.tokens)}`) }),
@@ -554,7 +677,7 @@ function openBoard() {
       'div',
       { class: 'boxes' },
       box('Tokens per day', 'Last 30 days', hasTokens && h('div', { class: 'tall', style: { '--tint': '#a855f7' } }, bars(month.map(day => day.tokens), month.map(day => `${nice(day.day)}: ${short(day.tokens)} tokens`))), month.length > 0 && h('div', { class: 'ends' }, h('span', {}, nice(month[0].day)), h('span', {}, nice(month.at(-1).day)))),
-      box('By group', 'Things asked and facts · click to fly there', ranked(groups, '#22c58b')),
+      box('By project', 'Things asked and facts · click to fly there', ranked(groups, '#22c58b')),
       box('Most linked', 'Click to open', ranked(linkCount.sort((a, b) => b.value - a.value).slice(0, 6).filter(one => one.value > 0).map(({ page, value }) => ({ label: page.title, value, go: () => openPage(page.id) })), '#3b82f6')),
     ),
     box(
@@ -584,13 +707,11 @@ function openBoard() {
     ),
     h('div', { class: 'boxes two' }, recent('chat', 'Latest chats'), recent('note', 'Newest notes')),
   )
-  board.hidden = false
-  document.body.classList.add('at-home')
-  look()
-  board.scrollTop = 0
+  showBoard('home')
 }
 
 function closeBoard() {
+  onBoard = null
   board.hidden = true
   document.body.classList.remove('at-home')
 }
@@ -635,10 +756,20 @@ addEventListener('pointerdown', () => sound.wake(), { once: true })
 $('home').addEventListener('click', openBoard)
 $('back').addEventListener('click', goBack)
 $('list').addEventListener('click', () => (listOpen ? goBack() : openList()))
+$('side-toggle').append(icon('side'))
+$('side-toggle').addEventListener('click', toggleSide)
 $('fresh').addEventListener('click', () => newChat())
+$('more').addEventListener('click', () => openTools())
 composer({ form: $('ask'), box: $('ask-text'), button: $('ask').querySelector('.send'), onSend: newChat, isNew: true, state: () => data, say })
 
+function toggleSide() {
+  side.toggle(view)
+  galaxy.slide(shift())
+}
+
 addEventListener('keydown', event => {
+  const act = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && typing === null && { k: () => openList(), n: () => newChat(), b: toggleSide, ',': () => openTools() }[event.key.toLowerCase()]
+  if (act) return (event.preventDefault(), act())
   const isTyping = event.target.matches('input, textarea')
   if (event.key === 'Escape') {
     if (isTyping) event.target.blur()
@@ -671,14 +802,21 @@ let known = ''
 async function refresh() {
   try {
     const next = await get('/data')
-    const print = JSON.stringify([next.pages.map(page => [page.id, page.title, page.at, page.asked, page.waits, page.isBusy, page.group, page.isPinned]), next.links, next.archived])
+    const print = JSON.stringify([next.pages.map(page => [page.id, page.title, page.at, page.asked, page.waits, page.isBusy, page.group, page.isPinned]), next.links, next.archived, next.projects])
     if (data.title === '') setHow(next.last ?? {})
     data = next
     if (print === known) return
     known = print
     // A chat that is open keeps its place, whatever its new star number is.
-    galaxy.setData(next.pages, next.links)
-    look(true)
+    galaxy.setData(next.pages, next.links, {
+      names: Object.keys(next.projects ?? {}).filter(name => next.projects[name].isOwn),
+      colors: Object.fromEntries(Object.entries(next.projects ?? {}).filter(([, { color }]) => color !== null).map(([name, { color }]) => [name, color])),
+    })
+    // A chat you just started has its star now.
+    const fresh = view.page === null ? data.pages[pageOf(panel.current()?.id)] : undefined
+    if (fresh !== undefined) view = { group: fresh.group, page: fresh.id, found: null }
+    look(fresh === undefined)
+    project.sync()
     panel.sync(data.pages[pageOf(view.page)])
     if (listOpen) redrawList()
   } catch (error) {
@@ -698,5 +836,19 @@ async function start() {
 }
 
 // The open line also tells the server that this window is still there.
-listen(event => panel.hear(event))
+listen(event => {
+  if (event.type === 'limits') data.limits = event.limits
+  panel.hear(event)
+  const isAsk = event.type === 'ask'
+  if (!isAsk && (event.type !== 'done' || event.isStopped)) return
+  const isOpen = panel.current()?.session === event.chat
+  // The icon in the taskbar blinks when you are somewhere else.
+  if (!document.hasFocus()) window.chrome?.webview?.postMessage('look')
+  if (!document.hasFocus() || !isOpen) sound.ring()
+  if (isOpen) return
+  const page = data.pages[pageOf(event.chat)]
+  setUnread(page?.id ?? event.chat, true)
+  side.draw(view)
+  say(`${isAsk ? 'Claude has a question' : event.error ? 'Something went wrong' : 'Claude is done'}${page ? ` in “${page.title}”` : ' in another chat'}`, page && (() => openPage(page.id)), 'Open')
+})
 start()

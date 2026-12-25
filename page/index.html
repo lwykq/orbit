@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="theme-color" content="#000000" />
     <meta name="color-scheme" content="dark" />
-    <title>Galaxy Brain</title>
+    <title>Orbit</title>
     <link rel="icon" href="icon.png" />
     <link rel="stylesheet" href="style.css" />
   </head>
@@ -15,12 +15,14 @@
     <div id="tip" role="tooltip" hidden></div>
 
     <header>
-      <div id="who"><strong>Galaxy Brain</strong><small id="speed"></small></div>
+      <div id="who"><strong>Orbit</strong><small id="speed"></small></div>
+      <button id="side-toggle" class="round" title="Projects and chats (Ctrl+B)" aria-label="Projects and chats"></button>
       <button id="back" class="pill" hidden></button>
       <button id="home" class="pill">Home</button>
       <nav>
         <button id="fresh" class="pill">New chat</button>
         <button id="list" class="pill">Chats</button>
+        <button id="more" class="pill" title="Connectors, plugins, skills, schedule (Ctrl+,)">Tools</button>
       </nav>
     </header>
 
@@ -43,6 +45,7 @@
       </div>
     </footer>
 
+    <nav id="side" aria-label="Projects and chats" hidden></nav>
     <aside id="panel" aria-label="Chat" hidden></aside>
     <div id="board" role="dialog" aria-label="Home" hidden></div>
     <div id="note" role="status"></div>

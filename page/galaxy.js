@@ -18,6 +18,8 @@ const RING = 72
 const MAX_RINGS = 40
 /** The faint color of each group's gas, biggest group first. */
 const GAS = [[0.045, 0.085, 0.19], [0.17, 0.083, 0.035], [0.105, 0.05, 0.175], [0.026, 0.125, 0.115], [0.16, 0.043, 0.08], [0.075, 0.115, 0.04], [0.14, 0.11, 0.035], [0.05, 0.06, 0.16]]
+/** The same colors for dots and buttons. */
+export const COLORS = [['Blue', '#5b95ff'], ['Orange', '#ff9a52'], ['Purple', '#a975ff'], ['Teal', '#2fd0b8'], ['Pink', '#ff6b9b'], ['Green', '#82d95a'], ['Yellow', '#f0c541'], ['Violet', '#7f86ff']].map(([name, css]) => ({ name, css }))
 /** Slower than this for a while, in seconds per frame, and the picture gets fewer pixels. */
 const TOO_SLOW = 1 / 26
 const QUALITIES = [1, 0.75, 0.55]
@@ -29,8 +31,9 @@ const smooth = t => t * t * (3 - 2 * t)
 const seedOf = text => [...text].reduce((sum, char) => Math.imul(sum ^ char.charCodeAt(0), 16777619), 2166136261)
 
 /** Gives every group a slice of the cloud, as wide as it needs, and its pages room inside. */
-function layOut(pages) {
-  const groups = new Map()
+function layOut(pages, names) {
+  // A new project has its place before it has a chat.
+  const groups = new Map(names.map(name => [name, []]))
   pages.forEach((page, i) => groups.set(page.group, [...(groups.get(page.group) ?? []), i]))
   // Oldest first, so using a chat never moves the stars around.
   const oldest = (a, b) => pages[a].made - pages[b].made || (pages[a].id < pages[b].id ? -1 : 1)
@@ -39,6 +42,7 @@ function layOut(pages) {
   const total = ordered.reduce((sum, [, members]) => sum + share(members), 0)
 
   const at = pages.map(() => [0, 0, 0])
+  const middles = []
   let from = -0.55
   for (const [, members] of ordered) {
     const wide = (share(members) / total) * FULL_TURN
@@ -48,6 +52,7 @@ function layOut(pages) {
       const far = 0.42 + 0.58 * Math.sqrt((n * 0.7548 + 0.2) % 1)
       at[i] = [Math.cos(angle) * far, Math.sin(angle) * far, (next() - 0.5) * 0.95 * Math.sqrt(1 - far * far * 0.62)]
     })
+    middles.push([Math.cos(from + wide / 2) * 0.74, Math.sin(from + wide / 2) * 0.74, 0])
     from += wide
   }
   // Push stars that sit too close apart.
@@ -65,7 +70,7 @@ function layOut(pages) {
       }
     }
   }
-  return { at, groups: ordered.map(([name, members]) => ({ name, members })) }
+  return { at, groups: ordered.map(([name, members], n) => ({ name, members, middle: middles[n] })) }
 }
 
 const normal = v => {
@@ -117,18 +122,20 @@ export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame
   let lens = [LENS, LENS]
   let frame = null
 
-  function setData(nextPages, links) {
+  /** `names` are projects that may still be empty, `colors` the ones somebody picked a color for. */
+  function setData(nextPages, links, { names = [], colors = {} } = {}) {
     const known = new Map(stars.filter(star => star.kind === 'page').map(star => [pages[star.page].id, star]))
-    const placed = layOut(nextPages)
+    const placed = layOut(nextPages, names)
     pages = nextPages
-    groups = placed.groups.map(group => ({
+    groups = placed.groups.map((group, n) => ({
       ...group,
-      at: [0, 1, 2].map(k => group.members.reduce((sum, i) => sum + placed.at[i][k], 0) / group.members.length),
+      color: colors[group.name] ?? n % GAS.length,
+      at: group.members.length === 0 ? group.middle : [0, 1, 2].map(k => group.members.reduce((sum, i) => sum + placed.at[i][k], 0) / group.members.length),
     }))
-    clouds = groups.slice(0, 12).map((group, n) => ({
+    clouds = groups.slice(0, 12).map(group => ({
       at: group.at,
-      wide: 0.17 + Math.sqrt(group.members.reduce((sum, i) => sum + Math.hypot(...placed.at[i].map((x, k) => x - group.at[k])) ** 2, 0) / group.members.length) * 0.95,
-      gas: GAS[n % GAS.length],
+      wide: group.members.length === 0 ? 0.3 : 0.17 + Math.sqrt(group.members.reduce((sum, i) => sum + Math.hypot(...placed.at[i].map((x, k) => x - group.at[k])) ** 2, 0) / group.members.length) * 0.95,
+      gas: GAS[group.color],
       tint: [0, 0, 0],
     }))
     const newest = Math.max(...pages.map(page => page.at), 1)
@@ -418,8 +425,8 @@ export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame
 
   /** A group's gas is as bright as its stars are, so it dims and is born with them. */
   function lightClouds() {
-    groups.slice(0, clouds.length).forEach(({ members }, n) => {
-      const light = members.reduce((sum, i) => sum + Math.min(stars[i].shown, 1.2) * stars[i].grown, 0) / members.length
+    groups.slice(0, clouds.length).forEach(({ name, members }, n) => {
+      const light = members.length === 0 ? (view.page === null && (view.group ?? name) === name ? 0.9 : 0.1) : members.reduce((sum, i) => sum + Math.min(stars[i].shown, 1.2) * stars[i].grown, 0) / members.length
       clouds[n].tint = clouds[n].gas.map(part => part * light * (view.page === null ? 1 : 0.55))
     })
   }
