@@ -127,6 +127,8 @@ test('somebody new sees made-up chats, and is told what is missing', async () =>
   const found = await ask('/data')
   assert.equal(found.title, 'Orbit')
   assert.equal(found.isExample, true)
+  assert.equal(found.hasClaude, false)
+  assert.equal(found.limits, null)
   assert.ok(found.pages.length > 30)
   for (const page of found.pages.filter(one => one.kind === 'chat')) assert.equal((await ask(`/chat?id=${page.id}`)).messages.filter(one => one.role === 'user').length, page.asked)
   assert.deepEqual(await ask('/say', { id: null, text: 'hello' }), { isMissing: true })
@@ -135,6 +137,7 @@ test('somebody new sees made-up chats, and is told what is missing', async () =>
   const folder = path.join(home, 'empty', 'Microsoft', 'WinGet', 'Packages', 'Anthropic.ClaudeCode_Microsoft.Winget.Source_8wekyb3d8bbwe')
   mkdirSync(folder, { recursive: true })
   writeFileSync(path.join(folder, process.platform === 'win32' ? 'claude.exe' : 'claude'), 'not a program')
+  if (process.platform === 'win32') assert.equal((await ask('/data')).hasClaude, true)
   if (process.platform === 'win32') assert.notEqual((await ask('/say', { id: null, text: 'hello' })).isMissing, true)
 })
 
