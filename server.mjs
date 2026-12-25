@@ -26,7 +26,7 @@ const DATA = process.env.ORBIT_DATA ?? EDITION.data ?? path.join(HERE, '.data')
 const MAX_BODY = 24_000_000
 /** The server leaves this long after its last window closed. */
 const LINGER = 12_000
-const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png' }
+const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp' }
 const SAFE = {
   'Content-Security-Policy': "default-src 'self'; img-src 'self' data: blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'",
   'X-Content-Type-Options': 'nosniff',
