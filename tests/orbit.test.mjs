@@ -154,6 +154,21 @@ test('collects chats and notes, not archived ones', async () => {
   assert.ok(Array.isArray(links))
 })
 
+test('sections of the Claude app are projects here, and a chat moved to claude.ai keeps its star', async () => {
+  const ids = ['local_66666666-6666-4666-8666-666666666666', 'local_77777777-7777-4777-8777-777777777777']
+  const files = ids.map(id => path.join(chats, `${id}.json`))
+  files.forEach((file, i) => writeFileSync(file, JSON.stringify({ sessionId: ids[i], cliSessionId: `moved${i}`, title: `Moved ${i}`, cwd: home, createdAt: 1000, lastActivityAt: 2000, isArchived: true })))
+  const settings = path.join(chats, '..', '..', '..', 'claude_desktop_config.json')
+  const sort = prefs => writeFileSync(settings, JSON.stringify({ preferences: { epitaxyPrefs: prefs } }))
+  sort({ 'dframe-group-scopes': { account: { groups: [{ id: 'cg-1', name: 'Games' }], assignments: { [`code:${ids[0]}`]: 'cg-1', [`code:${ids[1]}`]: 'cg-1' } } }, 'until-signout.projects.movedLocalSessions.account': [[ids[0], 'chan_1']] })
+  const found = await json('/data')
+  assert.equal(found.pages.find(page => page.id === ids[0])?.group, 'Games')
+  assert.equal(found.archived.find(chat => chat.id === ids[1])?.group, 'Games')
+  sort({ 'dframe-group-scopes': 'something else' })
+  assert.equal((await json('/data')).archived.find(chat => chat.id === ids[0])?.group, 'Quick chats')
+  for (const file of [...files, settings]) rmSync(file)
+})
+
 test('knows terminal chats, leaves script ones out, and sees who is working', async () => {
   const logs = path.join(home, '.claude', 'projects', 'C--work')
   const terminal = '66666666-6666-4666-8666-666666666666'
