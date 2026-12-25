@@ -21,7 +21,7 @@ const IMAGE = /^image\/(png|jpeg|gif|webp)$/
  * Settings that another Claude window passed down to us would confuse the one we start.
  * Started any other way, everything you set yourself stays, sign-in settings too.
  */
-const cleanEnv = () =>
+export const cleanEnv = () =>
   process.env.CLAUDECODE === undefined
     ? process.env
     : Object.fromEntries(
@@ -42,7 +42,7 @@ function wingetFolders() {
 
 /** The claude program as Anthropic installed it, with what goes in front of its arguments. Null when it is missing. */
 export function findClaude() {
-  if (process.env.GALAXY_CLAUDE) return JSON.parse(process.env.GALAXY_CLAUDE)
+  if (process.env.ORBIT_CLAUDE) return JSON.parse(process.env.ORBIT_CLAUDE)
   const isWindows = process.platform === 'win32'
   const folders = [path.join(os.homedir(), '.local', 'bin'), ...(process.env.PATH ?? '').split(path.delimiter), ...(isWindows ? wingetFolders() : [])].filter(Boolean)
   for (const folder of folders) {
@@ -59,9 +59,22 @@ export function findClaude() {
 /** What Claude Code says when nobody is signed in. */
 const NEEDS_LOGIN = /\/login|not logged in|invalid api key|oauth token/i
 
+/** The two limits of a plan: how much is used, from 0 to 1, and when it starts over. */
+function limitsOf({ unifiedWindows, rateLimitType, utilization, resetsAt } = {}) {
+  const all = unifiedWindows ?? (rateLimitType ? { [rateLimitType]: { utilization, resetsAt } } : {})
+  const one = ({ utilization: used, resetsAt: until } = {}) => (typeof used === 'number' ? { used, until: (until ?? 0) * 1000 } : undefined)
+  return { short: one(all.five_hour), week: one(all.seven_day), at: Date.now() }
+}
+
+/** A yes for the rest of the chat covers one tool. For commands it covers only the very same command. */
+const kindOf = (tool, input) => (/^(Edit|Write|MultiEdit|NotebookEdit)$/.test(tool) ? 'edits' : /^(Bash|PowerShell)$/.test(tool) ? `${tool} ${input.command}` : tool)
+const ASKS_ONLY = new Set(['AskUserQuestion', 'ExitPlanMode'])
+
 export class Chats {
   #programs = new Map()
   #asks = new Map()
+  /** What got a yes for the rest of a chat. Forgotten when the app closes. */
+  #always = new Map()
   #set
 
   constructor(settings) {
@@ -92,9 +105,10 @@ export class Chats {
   /**
    * Sends a message. Without `id` it starts a new chat, in `folder` if given. With `isCopy` it goes on in a copy.
    * `model`, `effort` and `mode` are for Claude Code. Left empty, it uses what is set up there.
+   * `words` is what Claude should know about the chat's project.
    */
-  async say({ id, text = '', images = [], isCopy = false, folder = '', model = '', effort = '', mode = '' }) {
-    const how = { model: MODEL.test(model) ? model : '', effort: EFFORTS.has(effort) ? effort : '', mode: MODES.has(mode) ? mode : '' }
+  async say({ id, text = '', images = [], isCopy = false, folder = '', model = '', effort = '', mode = '', words: about = '' }) {
+    const how = { about, model: MODEL.test(model) ? model : '', effort: EFFORTS.has(effort) ? effort : '', mode: MODES.has(mode) ? mode : '' }
     const words = String(text).trim()
     if (words === '' && images.length === 0) throw new Error('Nothing to send.')
     const source = id === undefined || id === null ? null : await chatSource(this.#set.dataFolder, id)
@@ -165,7 +179,9 @@ export class Chats {
     const config = path.join(dataFolder, `ask-${session}.json`)
     const url = `http://127.0.0.1:${port()}/mcp`
     await fs.mkdir(path.join(dataFolder, 'files'), { recursive: true })
-    await fs.writeFile(config, JSON.stringify({ mcpServers: { galaxy: { type: 'http', url, headers: { 'x-key': key, 'x-chat': session } } } }))
+    const about = path.join(dataFolder, `ask-${session}.md`)
+    if (how.about) await fs.writeFile(about, how.about)
+    await fs.writeFile(config, JSON.stringify({ mcpServers: { orbit: { type: 'http', url, headers: { 'x-key': key, 'x-chat': session } } } }))
 
     const [program, ...before] = findClaude()
     const child = spawn(
@@ -179,7 +195,8 @@ export class Chats {
         '--verbose',
         '--mcp-config', config,
         '--add-dir', path.join(dataFolder, 'files'),
-        '--permission-prompt-tool', 'mcp__galaxy__ask',
+        '--permission-prompt-tool', 'mcp__orbit__ask',
+        ...(how.about ? ['--append-system-prompt-file', about] : []),
         ...args,
       ],
       { cwd: existsSync(cwd) ? cwd : os.homedir(), env: cleanEnv(), windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] },
@@ -197,7 +214,7 @@ export class Chats {
       this.#programs.delete(session)
       clearTimeout(one.rest)
       this.#asks.forEach((ask, id) => ask.chat === session && this.answer({ id, isAllowed: false }))
-      fs.rm(config, { force: true }).catch(() => {})
+      for (const file of [config, about]) fs.rm(file, { force: true }).catch(() => {})
       if (one.isStopped) emit({ chat: session, type: 'done', isStopped: true })
       else if (one.isBusy) emit({ chat: session, type: 'done', error: why || trouble.trim().split('\n').at(-1) || 'Claude stopped without a word.' })
     }
@@ -224,6 +241,8 @@ export class Chats {
     }
     // Trouble comes as a made-up answer too, and once more at the end. The end is enough.
     if (event.type === 'assistant' && event.message.model !== '<synthetic>') {
+      const { usage } = event.message
+      if (usage) one.read = (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0) + (usage.output_tokens ?? 0)
       for (const part of event.message.content) {
         if (part.type === 'text' && part.text.trim() !== '') emit({ chat: session, type: 'said', text: part.text })
         if (part.type === 'tool_use') emit({ chat: session, type: 'tool', id: part.id, ...describeTool(part.name, part.input) })
@@ -234,10 +253,13 @@ export class Chats {
         if (part.type === 'tool_result') emit({ chat: session, type: 'toolDone', id: part.tool_use_id, isError: part.is_error === true })
       }
     }
+    // How much of the plan is used comes along with every answer.
+    if (event.type === 'rate_limit_event') emit({ chat: session, type: 'limits', limits: limitsOf(event.rate_limit_info) })
     if (event.type === 'result') {
       one.isBusy = false
+      const room = Math.max(0, ...Object.values(event.modelUsage ?? {}).map(used => used.contextWindow ?? 0))
       const error = event.is_error ? String(event.result ?? event.errors?.join(' ') ?? event.subtype) : undefined
-      emit({ chat: session, type: 'done', error, needsLogin: error !== undefined && NEEDS_LOGIN.test(error) })
+      emit({ chat: session, type: 'done', error, full: room > 0 && one.read > 0 ? one.read / room : undefined, needsLogin: error !== undefined && NEEDS_LOGIN.test(error) })
       one.rest = setTimeout(() => one.child.kill(), IDLE)
     }
   }
@@ -251,7 +273,7 @@ export class Chats {
     if (body === null) return res.writeHead(req.method === 'DELETE' ? 200 : 405).end()
     if (body.id === undefined) return res.writeHead(202).end()
     if (body.method === 'initialize') {
-      return say({ protocolVersion: body.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'galaxy', version: '1.0.0' } })
+      return say({ protocolVersion: body.params.protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'orbit', version: '1.0.0' } })
     }
     if (body.method === 'tools/list') {
       const inputSchema = {
@@ -267,6 +289,7 @@ export class Chats {
     const id = randomUUID()
     const chat = String(req.headers['x-chat'])
     const shown = { id, tool, ...describeTool(tool, input), questions: input.questions }
+    if (this.#always.get(chat)?.has(kindOf(tool, input))) return say({ content: [{ type: 'text', text: JSON.stringify({ behavior: 'allow', updatedInput: input }) }] })
     // The answer may take a while, so the line is kept open with small signs of life.
     res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' })
     res.write(': waiting\n\n')
@@ -286,11 +309,15 @@ export class Chats {
     this.#set.emit({ chat, type: 'ask', ask: shown })
   }
 
-  answer({ id, isAllowed, answers }) {
+  /** `isAlways` allows the same for the rest of the chat. With a no, `words` tell Claude what to do instead. */
+  answer({ id, isAllowed, answers, isAlways, words }) {
     const ask = this.#asks.get(id)
     if (ask === undefined) return false
     const updatedInput = answers === undefined ? ask.input : { ...ask.input, answers }
-    ask.finish(isAllowed === true ? { behavior: 'allow', updatedInput } : { behavior: 'deny', message: 'The person said no to this.' })
+    const { tool } = ask.shown
+    if (isAllowed === true && isAlways === true && !ASKS_ONLY.has(tool)) this.#always.set(ask.chat, (this.#always.get(ask.chat) ?? new Set()).add(kindOf(tool, ask.input)))
+    const no = String(words ?? '').trim().slice(0, 2000)
+    ask.finish(isAllowed === true ? { behavior: 'allow', updatedInput } : { behavior: 'deny', message: `The person said no to this${no === '' ? '.' : `, and says: ${no}`}` })
     return true
   }
 }

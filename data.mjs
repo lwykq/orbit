@@ -288,7 +288,7 @@ async function readNotes() {
 
 async function readTokens(dataFolder) {
   const { stdout } = await run(process.execPath, [path.join(HERE, 'count.mjs')], {
-    env: { ...process.env, GALAXY_DATA: dataFolder },
+    env: { ...process.env, ORBIT_DATA: dataFolder },
     maxBuffer: 8e6,
     windowsHide: true,
   })

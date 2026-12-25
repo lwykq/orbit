@@ -154,7 +154,7 @@ export function summarize(days, today) {
 
 async function main() {
   const home = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')
-  const store = process.env.GALAXY_DATA ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '.data')
+  const store = process.env.ORBIT_DATA ?? path.join(path.dirname(fileURLToPath(import.meta.url)), '.data')
   const cacheFile = path.join(store, 'count.json')
 
   const cache = await readJson(cacheFile, { version: 1, files: {}, replies: {} })

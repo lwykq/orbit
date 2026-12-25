@@ -7,7 +7,10 @@ import { promisify } from 'node:util'
 
 const run = promisify(execFile)
 const NOTES = "Claude's memory"
-const EMPTY = { chats: {}, groups: {}, last: {}, commands: [] }
+const EMPTY = { chats: {}, groups: {}, projects: {}, last: {}, commands: [], tasks: [], limits: null }
+const COLORS = 8
+/** What fits into a project. Claude reads its words in every chat, so they stay short. */
+const MOST = { words: 8000, about: 200, todos: 200, todo: 300, files: 40 }
 
 const text = (value, length) => String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, length)
 
@@ -50,11 +53,66 @@ export class Choices {
   async renameGroup(from, to) {
     const name = text(to, 60)
     if (name === '' || name === NOTES || from === NOTES) throw new Error('That name does not work.')
-    const { chats, groups } = await this.read()
+    const { chats, groups, projects } = await this.read()
+    if (projects[name] !== undefined) throw new Error('There is already a project with that name.')
+    if (projects[from] !== undefined) {
+      projects[name] = projects[from]
+      delete projects[from]
+    }
     for (const chat of Object.values(chats)) if (chat.group === from) chat.group = name
     for (const folder of Object.keys(groups)) if (groups[folder] === from) groups[folder] = name
     groups[from] ??= name
     await this.#save()
+  }
+
+  /**
+   * Changes a project, or makes it. Every group of chats can be one: it then has words for Claude, files, to-dos,
+   * a color, a folder, and a usual model, effort and mode.
+   */
+  async changeProject(name, change, first = {}) {
+    const known = text(name, 60)
+    if (known === '' || known !== name || known === NOTES) throw new Error('That name does not work.')
+    const { projects } = await this.read()
+    if (change.isNew && projects[known] !== undefined) throw new Error('There is already a project with that name.')
+    const next = { about: '', words: '', color: null, folder: '', files: [], todos: [], how: {}, isOwn: change.isNew === true, made: Date.now(), ...first, ...projects[known] }
+    if ('about' in change) next.about = text(change.about, MOST.about)
+    if ('words' in change) next.words = String(change.words ?? '').trim().slice(0, MOST.words)
+    if ('color' in change) next.color = Number.isInteger(change.color) && change.color >= 0 && change.color < COLORS ? change.color : null
+    if ('folder' in change) next.folder = String(change.folder ?? '')
+    if ('how' in change) next.how = Object.fromEntries(['model', 'effort', 'mode'].map(key => [key, text(change.how?.[key], 60)]))
+    if ('todos' in change) next.todos = change.todos.slice(0, MOST.todos).map(todo => ({ text: text(todo.text, MOST.todo), isDone: todo.isDone === true })).filter(todo => todo.text !== '')
+    if ('files' in change) next.files = change.files.slice(0, MOST.files).map(file => ({ name: text(file.name, 120), file: String(file.file) }))
+    projects[known] = next
+    await this.#save()
+    return next
+  }
+
+  async project(name) {
+    return (await this.read()).projects[name] ?? null
+  }
+
+  async hasOwnProjects() {
+    return Object.values((await this.read()).projects).some(project => project.isOwn)
+  }
+
+  /** Forgets a project. Its chats stay and go back to where they were first. */
+  async dropProject(name) {
+    const { chats, groups, projects } = await this.read()
+    delete projects[name]
+    for (const chat of Object.values(chats)) if (chat.group === name) delete chat.group
+    for (const folder of Object.keys(groups)) if (groups[folder] === name) delete groups[folder]
+    await this.#save()
+  }
+
+  /** What Claude is told about a chat's project, or nothing. Files are only named, so Claude reads them when it needs them. */
+  async wordsFor(name) {
+    const project = await this.project(name)
+    if (project === null || (project.words === '' && project.files.length === 0)) return ''
+    return [
+      `This chat belongs to the project "${name}".${project.about && ` ${project.about}`}`,
+      project.words && `What the person you work with wants in this project:\n${project.words}`,
+      project.files.length > 0 && `Files of this project. Read one when it helps:\n${project.files.map(file => `- ${file.file}`).join('\n')}`,
+    ].filter(Boolean).join('\n\n')
   }
 
   /** The model, effort and mode picked last, and the commands Claude Code said it has. */
@@ -67,7 +125,7 @@ export class Choices {
 
   /** Puts all changes on top of what was found on this PC. */
   async arrange(found) {
-    const { chats, groups, last, commands } = await this.read()
+    const { chats, groups, projects, last, commands, limits } = await this.read()
     const archived = []
     const kept = []
     const places = new Map()
@@ -81,7 +139,7 @@ export class Choices {
       else places.set(i, kept.push(next) - 1)
     })
     const links = found.links.filter(pair => pair.every(i => places.has(i))).map(pair => pair.map(i => places.get(i)))
-    return { ...found, pages: kept, links, archived, last, commands }
+    return { ...found, pages: kept, links, archived, last, commands, limits: limits ?? found.limits ?? null, projects: { ...found.projects, ...projects } }
   }
 }
 
@@ -97,7 +155,7 @@ foreach ($one in $env:TO_BIN -split '\\|') {
 export async function toBin(files) {
   const there = files.filter(file => existsSync(file))
   if (there.length === 0) return
-  const folder = process.env.GALAXY_BIN
+  const folder = process.env.ORBIT_BIN
   if (folder !== undefined) for (const file of there) await fs.rename(file, path.join(folder, path.basename(file)))
   else if (process.platform === 'win32') {
     const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')

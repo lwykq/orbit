@@ -1,6 +1,8 @@
 // Made-up chats, for a first look before you have your own, and for pictures.
 // Nothing in here comes from a real person.
 
+import { nextRun } from './schedule.mjs'
+
 const HOUR = 3_600_000
 const DAY = 24 * HOUR
 
@@ -68,6 +70,14 @@ const REPLIES = [
 ]
 const TOOLS = [['Read', 'the settings'], ['Edit', 'the main file'], ['Bash', 'Run the tests'], ['Grep', 'where it is used']]
 
+/** Color, what it is about, what Claude should know, files and to-dos of the made-up projects. */
+const PROJECTS = {
+  'Robot Arm': [6, 'A small arm that grabs things and plays chess', 'I am in 9th grade, so explain new words.\nWrite the code in Python.\nNever move faster than 40 %, the arm is made of cardboard.', ['arm-plan.pdf', 'motor-table.csv'], [['Grab a pawn', true], ['Say check out loud', true], ['Let my sister win sometimes', false], ['Paint it orange', false]]],
+  'Block Server': [2, 'Our server with 12 people on it', 'Everything has to work on version 1.21.\nAsk me before you restart the server.', ['rules.md'], [['Backups at 5:00', true], ['Faster host', false], ['Snow on the Halloween map', false]]],
+  School: [4, 'Homework, quizzes and essays', 'Quiz me first, do not just give me the answer.\nKeep it short.', ['timetable.png', 'history-notes.docx'], [['Moon landing essay', false], ['Fractions test', true]]],
+  'Weather Lamp': [5, 'A lamp that glows in the color of the weather', '', ['wiring.png'], [['Turns off by itself', true], ['Make a box for it', false]]],
+}
+
 const slugOf = text => text.toLowerCase().replace(/[^a-z0-9]+/g, '-')
 /** A number from 0 to 1 that is always the same for the same words. */
 function luck(text) {
@@ -108,7 +118,38 @@ export async function demoData(now = Date.now()) {
   const links = NOTES.flatMap(([, , wants], n) => wants.map(to => [chats.length + to, chats.length + n]))
   NOTES.forEach(([title], n) => chats.forEach((chat, i) => chat.group === title && luck(chat.id) > 0.45 && links.push([i, chats.length + n])))
   const hours = Array.from({ length: 7 }, (_, day) => Array.from({ length: 24 }, (__, hour) => (hour < 7 || hour > 22 ? 0 : Math.round(9 * luck(`${day} ${hour}`) ** 2 * (hour > 15 ? 1.6 : 0.7)))))
-  return { name: 'Sam', now, pages, links, hours, brief: null, tokens: makeTokens(now) }
+  const projects = Object.fromEntries(
+    Object.entries(PROJECTS).map(([name, [color, about, words, files, todos]]) => [
+      name,
+      { about, words, color, folder: '', files: files.map(file => ({ name: file, file })), todos: todos.map(([text, isDone]) => ({ text, isDone })), how: {}, isOwn: false, made: 0 },
+    ]),
+  )
+  return { name: 'Sam', now, pages, links, hours, projects, limits: { short: { used: 0.34, until: now + 2.2 * HOUR }, week: { used: 0.52, until: now + 3 * DAY }, at: now }, brief: null, tokens: makeTokens(now) }
+}
+
+const CHANGES = [
+  ['chess.py', 'C:\\Users\\Sam\\robot-arm', ['- def pick(moves):\n-     return moves[0]\n+ def pick(moves):\n+     best = sorted(moves, key=score, reverse=True)\n+     return best[0]', '+ def say_check(board):\n+     if board.is_check():\n+         speaker.say("check")']],
+  ['grip.py', 'C:\\Users\\Sam\\robot-arm', ['- OPEN = 80\n+ OPEN = 45  # wide enough for a king, too narrow to hit the next piece']],
+  ['plan.html', 'C:\\Users\\Sam\\robot-arm', ['+ <h1>Robot arm</h1>\n+ <p>Next: paint it orange.</p>']],
+]
+
+/** The files a made-up chat changed. */
+export const demoChanges = (_, now = Date.now()) => CHANGES.map(([name, folder, edits], n) => ({ file: `${folder}\\${name}`, name, folder, isThere: false, edits: edits.map((detail, i) => ({ detail, at: now - (n + 1) * HOUR + i * 60_000 })) }))
+
+const task = (name, words, project, every, at, more) => ({ id: slugOf(name), name, words, project, every, at, day: 1, isOn: true, next: nextRun({ every, at }, Date.now()), ...more })
+
+/** Made-up connectors, plugins and so on. */
+export function demoTools(what, now = Date.now()) {
+  const all = {
+    connectors: { list: [['Mail', 'Connected'], ['Calendar', 'Connected'], ['Drive', 'Needs authentication'], ['weather', 'Connected', 'https://weather.example/mcp']].map(([label, status, from]) => ({ name: label, label, from: from ?? 'From your Claude account', status, isOn: status === 'Connected', needsLogin: status !== 'Connected', canRemove: from !== undefined })) },
+    plugins: { list: [['chess-coach', '1.4.0', true], ['school-helper', '2.0.1', true], ['pixel-art', '0.9.2', false]].map(([name, version, isOn]) => ({ id: `${name}@examples`, name, from: 'examples', version, isOn })) },
+    shop: { count: 0, list: [] },
+    skills: { list: [['quiz-me', 'Asks ten questions about a topic, one at a time', true], ['explain-simply', 'Explains something the way you would tell a friend', true], ['chess-coach:opening', 'Teaches one chess opening with small steps', false], ['pdf', 'Reads and makes PDF files', false], ['code-review', 'Looks for mistakes in what was changed', false]].map(([name, about, isOwn]) => ({ name, about, isOwn })) },
+    schedule: { list: [task('Quiz of the day', 'Ask me five questions about what I learned this week.', 'School', 'weekdays', '16:30', { last: now - 20 * HOUR, chat: 'essay-about-the-moon-landing' }), task('Server check', 'Look at the log of the server and tell me if something is wrong.', 'Block Server', 'day', '08:00')] },
+    about: { words: 'I am Sam, 15. I like robots, chess and block games.\nExplain new words. Keep answers short.\n' },
+    account: { isSignedIn: true, plan: 'pro' },
+  }
+  return all[what] ?? { list: [] }
 }
 
 /** The messages of a made-up chat, or null when `id` is a real one. */

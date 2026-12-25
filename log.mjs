@@ -29,8 +29,8 @@ export function describeTool(name, input = {}) {
 
 const textOf = content => (typeof content === 'string' ? content : (content ?? []).filter(part => part.type === 'text').map(part => part.text).join('\n\n')).trim()
 
-function readMessages(log, isTyped) {
-  const messages = []
+/** What was said and done, one by one. What Claude's helpers did is left out. */
+function* entriesOf(log) {
   for (const line of log.split('\n')) {
     if (line === '' || line.length > MAX_LINE || !/"type":"(user|assistant)"/.test(line)) continue
     let entry
@@ -39,7 +39,13 @@ function readMessages(log, isTyped) {
     } catch {
       continue
     }
-    if (entry.isSidechain) continue
+    if (!entry.isSidechain) yield entry
+  }
+}
+
+function readMessages(log, isTyped) {
+  const messages = []
+  for (const entry of entriesOf(log)) {
     if (entry.type === 'user') {
       if (!isTyped(entry)) continue
       const text = textOf(entry.message.content)
@@ -52,6 +58,26 @@ function readMessages(log, isTyped) {
     }
   }
   return messages
+}
+
+/** The files Claude wrote or changed in a chat, the last one first, with the lines that went and came. */
+export async function readChanges(dataFolder, id) {
+  const source = await chatSource(dataFolder, id)
+  if (source === null) throw new Error('That chat is not on this PC any more.')
+  const files = new Map()
+  for (const entry of entriesOf(await fs.readFile(source.log, 'utf8').catch(() => ''))) {
+    if (entry.type !== 'assistant') continue
+    for (const part of entry.message?.content ?? []) {
+      const file = part.type === 'tool_use' && /^(Edit|Write|MultiEdit|NotebookEdit)$/.test(part.name) ? (part.input.file_path ?? part.input.notebook_path) : undefined
+      if (file === undefined) continue
+      const known = files.get(file) ?? { file, name: path.basename(file), folder: path.dirname(file), edits: [] }
+      files.delete(file)
+      files.set(file, known)
+      known.edits.push({ at: Date.parse(entry.timestamp) || 0, detail: clip(detailOf(part.input), 20_000) })
+    }
+  }
+  const isThere = file => fs.access(file).then(() => true, () => false)
+  return Promise.all([...files.values()].reverse().map(async one => ({ ...one, edits: one.edits.slice(-30), isThere: await isThere(one.file) })))
 }
 
 /** Chats that some other Claude window has open right now. */

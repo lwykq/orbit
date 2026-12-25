@@ -1,13 +1,13 @@
 <p align="center">
-  <img src="pictures/icon.png" width="110" alt="Galaxy Brain, a glowing ring around a black hole">
+  <img src="pictures/icon.png" width="110" alt="Orbit, a glowing ring around a black hole">
 </p>
 
-<h1 align="center">Galaxy Brain</h1>
+<h1 align="center">Orbit</h1>
 
 <p align="center">All your Claude chats as a galaxy around a black hole, and you can keep chatting in there.<br>by lwykq</p>
 
 <p align="center">
-  <a href="https://github.com/lwykq/galaxy-brain/releases/latest/download/Galaxy-Brain-Setup.exe"><b>Download for Windows</b></a>
+  <a href="https://github.com/lwykq/orbit/releases/latest/download/Orbit-Setup.exe"><b>Download for Windows</b></a>
 </p>
 
 <p align="center"><a href="https://t.me/lwykqs">Telegram</a> · <a href="https://www.youtube.com/@lwykq">YouTube</a></p>
@@ -23,9 +23,11 @@ The chats in the pictures are made up.
 ## What you can do in it
 
 - **Chat.** It runs the normal Claude Code on your PC with your own account. If Claude wants to do something on your PC, it asks you first, like always.
-- **Right-click everything.** Rename a chat, move it to another group, pin it, go on in a copy, archive it or delete it. It works on stars, names, groups and messages.
+- **Projects.** Give each one a color, its own instructions, files and a to-do list. Drag a chat onto a project to move it there.
+- **Right-click everything.** Rename a chat, move it, pin it, go on in a copy, see what changed in your files, save it, archive it or delete it. It works on stars, names, projects and messages.
 - **Pick what you need** under the message box: the folder, the model, how long Claude thinks, and if it asks first or only makes a plan.
 - **Add files and pictures** with the plus, by dropping them in or with Ctrl+V. Type `/` for your commands and skills.
+- **Tools.** Connectors, plugins, skills, tasks that run at a set time, what Claude should know about you, and how much of your plan is left.
 - **Find old chats** with the search. It also looks through what you wrote in them.
 - **Open Home**, the black hole. It shows which chats wait for you, how many tokens you used and when you work the most.
 - **Watch it grow** from your first chat until today. Press **T**.
@@ -33,16 +35,17 @@ The chats in the pictures are made up.
 | | |
 |---|---|
 | ![A chat next to its star. Claude asks before it runs something.](pictures/chat.jpg) | ![Home with the tokens, the calendar and the chats that wait](pictures/home.jpg) |
+| ![A project with a to-do list, and all projects on the left](pictures/project.jpg) | ![The tools with the connectors](pictures/tools.jpg) |
 
 ## Does it use tokens?
 
-Looking around doesn't. The galaxy, the search and all the numbers are made on your PC from files that are already there. Only chatting uses your plan, just like in Claude Code.
+Looking around doesn't. The galaxy, the search and all the numbers are made on your PC from files that are already there. Only chatting uses your plan, just like in Claude Code. Tasks you plan under **Schedule** are chats too, and a project's instructions are read along in its chats, so keep them short.
 
 ## Install
 
 You need Windows 10 or 11.
 
-1. [Download Galaxy-Brain-Setup.exe](https://github.com/lwykq/galaxy-brain/releases/latest/download/Galaxy-Brain-Setup.exe) and double-click it. You'll probably see [a blue warning](#the-blue-warning). Click **More info** and then **Run anyway**.
+1. [Download Orbit-Setup.exe](https://github.com/lwykq/orbit/releases/latest/download/Orbit-Setup.exe) and double-click it. You'll probably see [a blue warning](#the-blue-warning). Click **More info** and then **Run anyway**.
 2. That's it. It opens by itself, and there's an icon on your desktop.
 
 If you already use Claude Code, your chats are there right away. If you don't, you see a made-up galaxy first. When you send your first message, there's a button that gets Claude Code from Anthropic and opens the sign-in in your browser.
@@ -55,16 +58,17 @@ For chatting you need a paid Claude plan or API credit, because Claude Code need
 
 It doesn't mean Windows found a virus. It means Windows doesn't know who made this, and small projects get that a lot. Only click **Run anyway** if you got the file from this page.
 
-If Windows says it found a **virus** or a **threat**, that's something else. Don't start it, delete the file and [tell me](https://github.com/lwykq/galaxy-brain/issues).
+If Windows says it found a **virus** or a **threat**, that's something else. Don't start it, delete the file and [tell me](https://github.com/lwykq/orbit/issues).
 
 If it says **Smart App Control** blocked it, it can't run on your PC yet. Don't turn that off just for this.
 
 ## Is it safe?
 
-- It reads your chats on your PC, and it sends them nowhere. When you chat, Claude Code talks to Anthropic, the same as without this app.
-- You sign in with Anthropic's own program and in your own browser. Galaxy Brain never sees your password and doesn't save your login.
+- It reads your chats on your PC, and it sends them nowhere. When you chat, Claude Code talks to Anthropic, the same as without this app. Connectors talk to the apps you connect, and plugins come from the shops Claude Code knows.
+- You sign in with Anthropic's own program and in your own browser. Orbit never sees your password and doesn't save your login.
 - Deleting asks you first and uses the Recycle Bin, so you can get a chat back.
-- Your names, groups, pins and the files you add are saved in `%LOCALAPPDATA%\Galaxy Brain`. It doesn't change the files of the Claude app.
+- Your names, projects, pins, planned tasks and the files you add are saved in `%LOCALAPPDATA%\lwykq\Orbit`.
+- Under **Tools** you change the real settings of Claude Code: connectors, plugins, skills and `CLAUDE.md`. It only changes what you click, and it keeps a copy of the old `CLAUDE.md`.
 - It needs no admin rights.
 - All the code is on this page, and GitHub builds the download from it.
 
@@ -73,7 +77,7 @@ Claude can change files and run commands on your PC if you let it. Read what it 
 With the [GitHub CLI](https://cli.github.com) you can check that GitHub made your file from this code:
 
 ```
-gh attestation verify Galaxy-Brain-Setup.exe --repo lwykq/galaxy-brain
+gh attestation verify Orbit-Setup.exe --repo lwykq/orbit
 ```
 
 That proves where the file comes from. It doesn't prove that the code has no mistakes.
@@ -81,9 +85,10 @@ That proves where the file comes from. It doesn't prove that the code has no mis
 ## Good to know
 
 - It shows the chats from Claude Code: the terminal, your editor and the Code tab of the Claude app. Normal chats from claude.ai or your phone aren't on your PC, so they can't be in here.
-- New names, groups and pins only count in Galaxy Brain. If you delete a chat from the Claude app, its name stays in the list there until you delete it there too.
-- Use a chat in one window at a time. If it's open somewhere else, Galaxy Brain tells you.
-- Connectors, scheduled tasks and the side windows of the Claude app aren't in here. Use both, they have the same chats.
+- New names, projects and pins only count in Orbit. If you delete a chat from the Claude app, its name stays in the list there until you delete it there too.
+- Use a chat in one window at a time. If it's open somewhere else, Orbit tells you.
+- Planned tasks only run while Orbit is open. If it was closed at that time, the task is left out until the next time.
+- Projects from claude.ai and the side windows of the Claude app aren't in here. You can use both, they have the same Claude Code chats.
 - If your PC gets warm, it lowers the picture quality by itself. The pause button stops the turning.
 
 ## What isn't tested yet
@@ -94,8 +99,9 @@ I use it on Windows 11 with a normal graphics card, and there are automatic test
 - slow laptops
 - more than a few hundred chats
 - chatting with an API key instead of a plan
+- signing in to a connector and getting a new plugin from inside Orbit
 
-If something is wrong, open an [issue](https://github.com/lwykq/galaxy-brain/issues) and tell me what happened.
+If something is wrong, open an [issue](https://github.com/lwykq/orbit/issues) and tell me what happened.
 
 ## Removing it
 

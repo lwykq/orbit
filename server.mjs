@@ -4,22 +4,25 @@ import { spawn } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import http from 'node:http'
+import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { Chats, findClaude, isFolder } from './chat.mjs'
+import { Chats, cleanEnv, findClaude, isFolder } from './chat.mjs'
 import { Choices, toBin } from './choices.mjs'
 import { chatSource, collect } from './data.mjs'
-import { demoChat, demoData } from './demo.mjs'
-import { openElsewhere, readChat } from './log.mjs'
+import { demoChanges, demoChat, demoData, demoTools } from './demo.mjs'
+import { openElsewhere, readChanges, readChat } from './log.mjs'
+import { Schedule } from './schedule.mjs'
+import { changeTools, readTools } from './tools.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const PAGE = path.join(HERE, 'page')
 /** Shows made-up chats, for a first look or a picture. */
 const IS_DEMO = process.argv.includes('--demo')
 /** What this copy is called, and where it keeps its own files. */
-const EDITION = { title: 'Galaxy Brain', ...JSON.parse(await fs.readFile(process.env.GALAXY_EDITION ?? path.join(HERE, 'edition.json'), 'utf8').catch(() => '{}')) }
-const DATA = process.env.GALAXY_DATA ?? EDITION.data ?? path.join(HERE, '.data')
+const EDITION = { title: 'Orbit', ...JSON.parse(await fs.readFile(process.env.ORBIT_EDITION ?? path.join(HERE, 'edition.json'), 'utf8').catch(() => '{}')) }
+const DATA = process.env.ORBIT_DATA ?? EDITION.data ?? path.join(HERE, '.data')
 const MAX_BODY = 24_000_000
 /** The server leaves this long after its last window closed. */
 const LINGER = 12_000
@@ -37,7 +40,8 @@ const isKey = given => typeof given === 'string' && given.length === key.length 
 const windows = new Set()
 const choices = new Choices(DATA)
 const emit = event => {
-  if (event.commands) choices.remember({ commands: event.commands }).catch(() => {})
+  const { commands, limits } = event
+  if (commands || limits) choices.remember(commands ? { commands } : { limits }).catch(() => {})
   windows.forEach(res => res.write(`data: ${JSON.stringify(event)}\n\n`))
 }
 const chats = new Chats({ key, emit, dataFolder: DATA, port: () => server.address().port })
@@ -81,7 +85,7 @@ function openSetup() {
 async function read() {
   if (IS_DEMO) return demoData()
   const found = await collect(DATA)
-  return found.pages.length > 0 ? found : { ...(await demoData()), name: found.name, isExample: true }
+  return found.pages.length > 0 || (await choices.hasOwnProjects()) ? found : { ...(await demoData()), name: found.name, isExample: true }
 }
 
 let reading = null
@@ -91,6 +95,42 @@ const data = () => {
   })
   return reading
 }
+
+/** A made-up project as it was before anything changed in it. */
+const firstOf = async name => ((await choices.project(name)) === null ? (await data()).projects?.[name] : undefined)
+
+/** Keeps a file in our own folder, where Claude may read it. Gives its place. */
+async function keepFile({ name, data: bytes }) {
+  const safe = path.basename(String(name)).replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120)
+  const file = path.join(DATA, 'files', randomBytes(4).toString('hex'), safe || 'file')
+  await fs.mkdir(path.dirname(file), { recursive: true })
+  await fs.writeFile(file, Buffer.from(String(bytes), 'base64'))
+  return file
+}
+
+/** These open with the program you use for them. Everything else is only shown in its folder, never started. */
+const OPENS = /\.(html?|pdf|png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|txt|md|csv|docx|xlsx|pptx)$/i
+
+function openFile(file, isPlace) {
+  if (process.platform !== 'win32') throw new Error('Opening files only works on Windows.')
+  const target = path.normalize(file)
+  spawn('explorer.exe', [isPlace || !OPENS.test(target) ? `/select,"${target}"` : `"${target}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref()
+}
+
+/** Goes on with a chat in a black window, where Claude Code can do everything it can. */
+function openTerminal({ session, cwd }) {
+  const found = findClaude()
+  if (process.platform !== 'win32' || found === null) throw new Error('That needs Windows and Claude Code.')
+  spawn('cmd.exe', ['/d', '/c', 'start', 'Claude Code', ...found, '--resume', session], { cwd, env: cleanEnv(), detached: true, stdio: 'ignore', windowsHide: true }).unref()
+}
+
+const schedule = new Schedule(choices, async ({ name, words, project }) => {
+  const known = project === '' ? null : await choices.project(project)
+  const { model = '', effort = '', mode = '' } = known !== null && Object.values(known.how).some(Boolean) ? known.how : (await choices.read()).last
+  const { chat } = await chats.say({ text: words, folder: known?.folder && isFolder(known.folder) ? known.folder : '', model, effort, mode, words: known === null ? '' : await choices.wordsFor(project) })
+  await choices.change(chat, { group: project || 'Scheduled', title: `${name}, ${new Date().toLocaleDateString('en', { day: 'numeric', month: 'short' })}` })
+  return chat
+})
 
 /** A chat by its id, with the name its changes are kept under. Made-up chats have no source. */
 async function find(id) {
@@ -112,9 +152,13 @@ const answers = {
   },
   'POST /say': async (_, res, body) => {
     if (findClaude() === null) return reply(res, { isMissing: true })
-    const { model = '', effort = '', mode = '' } = body
-    await choices.remember({ last: { model, effort, mode } })
-    reply(res, await chats.say(body))
+    const { model = '', effort = '', mode = '', project = '' } = body
+    // A project can have its own usual model. That one is not remembered for the other chats.
+    const own = (await choices.project(project))?.how ?? {}
+    if (!Object.values(own).some(Boolean)) await choices.remember({ last: { model, effort, mode } })
+    const sent = await chats.say({ ...body, words: project === '' ? '' : await choices.wordsFor(project) })
+    if (project !== '' && sent.chat && (!body.id || body.isCopy)) await choices.change(sent.chat, { group: project })
+    reply(res, sent)
   },
   'POST /stop': async (_, res, body) => reply(res, { ok: chats.stop(body.chat) }),
   'POST /answer': async (_, res, body) => reply(res, { ok: chats.answer(body) }),
@@ -124,6 +168,36 @@ const answers = {
   },
   'POST /group': async (_, res, body) => {
     await choices.renameGroup(String(body.from), body.to)
+    reply(res, { ok: true })
+  },
+  'POST /project': async (_, res, body) => {
+    const { name, change } = body
+    const next = { ...change }
+    // Files come in one by one below, so a path from somewhere else never gets in here.
+    delete next.files
+    if (next.folder && !isFolder(next.folder)) throw new Error('That folder is not there.')
+    if (next.isNew && !next.folder) {
+      next.folder = path.join(os.homedir(), EDITION.title, String(name).replace(/[<>:"/\\|?*\x00-\x1f]|[. ]+$/g, '_'))
+      await choices.changeProject(name, next)
+      await fs.mkdir(next.folder, { recursive: true })
+    } else await choices.changeProject(name, next, await firstOf(name))
+    reply(res, { ok: true })
+  },
+  'POST /project-file': async (_, res, body) => {
+    const first = await firstOf(body.name)
+    const files = (await choices.project(body.name))?.files ?? first?.files ?? []
+    if (body.add) await choices.changeProject(body.name, { files: [...files, { name: path.basename(String(body.add.name)), file: await keepFile(body.add) }] }, first)
+    else {
+      const gone = files.find(file => file.file === body.remove)
+      if (gone !== undefined) await toBin([gone.file])
+      await choices.changeProject(body.name, { files: files.filter(file => file !== gone) }, first)
+    }
+    reply(res, { ok: true })
+  },
+  'POST /project-delete': async (_, res, body) => {
+    const project = await choices.project(body.name)
+    if (project !== null) await toBin(project.files.map(file => file.file))
+    await choices.dropProject(body.name)
     reply(res, { ok: true })
   },
   'POST /delete': async (_, res, body) => {
@@ -138,18 +212,45 @@ const answers = {
     reply(res, { ok: true })
   },
   'POST /folder': async (_, res, body) => {
-    const { source } = await find(body.id)
-    if (source === null || !isFolder(source.cwd)) throw new Error('That folder is not on this PC any more.')
-    spawn(process.platform === 'win32' ? 'explorer.exe' : 'open', [path.normalize(source.cwd)], { detached: true, stdio: 'ignore' }).unref()
+    const folder = body.project ? (await choices.project(body.project))?.folder : (await find(body.id)).source?.cwd
+    if (!folder || !isFolder(folder)) throw new Error('That folder is not on this PC any more.')
+    spawn(process.platform === 'win32' ? 'explorer.exe' : 'open', [path.normalize(folder)], { detached: true, stdio: 'ignore' }).unref()
     reply(res, { ok: true })
   },
-  'POST /file': async (_, res, body) => {
-    const name = path.basename(String(body.name)).replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120)
-    const file = path.join(DATA, 'files', randomBytes(4).toString('hex'), name || 'file')
-    await fs.mkdir(path.dirname(file), { recursive: true })
-    await fs.writeFile(file, Buffer.from(String(body.data), 'base64'))
-    reply(res, { file })
+  'GET /changes': async (url, res) => {
+    const id = url.searchParams.get('id') ?? ''
+    reply(res, { files: demoChat(id) !== null ? demoChanges(id) : await readChanges(DATA, id) })
   },
+  'POST /open': async (_, res, body) => {
+    // Only what Claude wrote in that chat, so no other file can be opened from here.
+    const one = (await readChanges(DATA, body.id)).find(({ file }) => file === body.file)
+    if (one === undefined || !one.isThere) throw new Error('That file is not there any more.')
+    openFile(one.file, body.isPlace === true)
+    reply(res, { ok: true })
+  },
+  'POST /terminal': async (_, res, body) => {
+    const { source } = await find(body.id)
+    if (source === null) throw new Error('This chat is made up.')
+    if ((await openElsewhere(chats.pids())).has(source.session)) return reply(res, { isElsewhere: true })
+    // Two programs must not write into the same chat.
+    await chats.close(source.session)
+    openTerminal({ session: source.session, cwd: isFolder(source.cwd) ? source.cwd : os.homedir() })
+    reply(res, { ok: true })
+  },
+  'GET /tools': async (url, res) => {
+    const what = url.searchParams.get('what') ?? ''
+    if (IS_DEMO) return reply(res, demoTools(what))
+    if (what === 'schedule') return reply(res, { list: await schedule.list() })
+    reply(res, await readTools(what, { words: url.searchParams.get('find') ?? '', commands: (await choices.read()).commands }))
+  },
+  'POST /tools': async (_, res, body) => {
+    if (IS_DEMO) throw new Error('This one is only for show.')
+    const acts = { ...changeTools, 'task-save': task => schedule.save(task), 'task-remove': schedule.remove, 'task-run': task => schedule.run(task) }
+    const act = Object.hasOwn(acts, body.do) ? acts[body.do] : undefined
+    if (act === undefined) return reply(res, { error: 'Not here.' }, 404)
+    reply(res, { ok: true, ...(body.do === 'task-run' ? await act(body) : (await act(body, DATA), {})) })
+  },
+  'POST /file': async (_, res, body) => reply(res, { file: await keepFile(body) }),
   'POST /setup': async (_, res) => reply(res, { ok: openSetup() }),
   'GET /live': async (_, res, __, req) => {
     res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream' })
@@ -189,12 +290,15 @@ const server = http.createServer(async (req, res) => {
   }
 })
 
-server.listen(Number(process.env.GALAXY_PORT ?? 0), '127.0.0.1', async () => {
+server.listen(Number(process.env.ORBIT_PORT ?? 0), '127.0.0.1', async () => {
   await fs.mkdir(DATA, { recursive: true })
   await fs.writeFile(path.join(DATA, 'server.json'), JSON.stringify({ port: server.address().port, key, pid: process.pid }))
+  // Left over when the PC went off in the middle of a chat.
+  for (const name of await fs.readdir(DATA)) if (/^ask-[\w-]+\.(json|md)$/.test(name)) await fs.rm(path.join(DATA, name), { force: true })
   // The window that started us reads the address from here.
   if (process.argv.includes('--tell')) process.stdout.write(`http://127.0.0.1:${server.address().port}/#k=${key}\n`)
   leaveSoon()
+  if (!IS_DEMO) schedule.start()
   // Read once now, so the window finds everything ready.
   data().catch(() => {})
 })

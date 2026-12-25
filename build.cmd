@@ -1,12 +1,12 @@
 @echo off
 rem Makes the app in out\app with the C# compiler that comes with Windows.
 rem Node (node.exe) has to be on this PC. It goes into the app folder, so nobody else needs it.
-rem   build                 makes "out\app\Galaxy Brain.exe"
+rem   build                 makes "out\app\Orbit.exe"
 rem   build "Other Name"    gives the program another name, for a copy with its own edition.json
 setlocal
 cd /d "%~dp0"
 set NAME=%~1
-if "%NAME%"=="" set NAME=Galaxy Brain
+if "%NAME%"=="" set NAME=Orbit
 set NET=%WINDIR%\Microsoft.NET\Framework64\v4.0.30319
 if not exist "%NET%\csc.exe" echo The compiler isn't where it should be: %NET%\csc.exe & exit /b 1
 set NODE=
