@@ -1,4 +1,4 @@
-# Builds Orbit, runs all the tests, and installs and removes it like a new user would.
+# Builds Orbit, runs all the tests, and tries it like a new user would, on Windows and on two kinds of Mac.
 name: Test
 on:
   push:
@@ -70,3 +70,60 @@ jobs:
           Start-Sleep 5
           $left = @($it, "$env:LOCALAPPDATA\lwykq\Orbit", "$([Environment]::GetFolderPath('Desktop'))\Orbit.lnk") | Where-Object { Test-Path $_ }
           "left: $left"; if ($left) { exit 1 }
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: node --test tests/
+      - run: bash build-mac.sh
+      - name: Copy it out of the download and open it
+        run: |
+          hdiutil attach out/Orbit.dmg -nobrowse -mountpoint /tmp/orbit
+          cp -R /tmp/orbit/Orbit.app /Applications/
+          hdiutil detach /tmp/orbit
+          lipo -archs /Applications/Orbit.app/Contents/MacOS/Orbit /Applications/Orbit.app/Contents/Resources/app/node || true
+          codesign --verify --deep --strict /Applications/Orbit.app
+          open /Applications/Orbit.app
+          known="$HOME/Library/Application Support/lwykq/Orbit/server.json"
+          for i in $(seq 40); do [ -f "$known" ] && break; sleep 1; done
+          sleep 20
+          pgrep -fl Orbit.app
+          node -e '
+            const { port, key } = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"))
+            const ask = where => fetch(`http://127.0.0.1:${port}${where}`, { headers: { "x-key": key } }).then(r => r.json())
+            ask("/data").then(data => { console.log(`${data.title}: ${data.pages.length} stars, made up: ${data.isExample}`); process.exit(data.isExample ? 0 : 1) })
+          ' "$known"
+      - name: A picture of it
+        run: screencapture -x "out/screen-${{ matrix.os }}.png" || echo "No picture here"
+      - uses: actions/upload-artifact@v7
+        with:
+          path: out/screen-${{ matrix.os }}.png
+          archive: false  # so the browser can show it
+          if-no-files-found: warn
+      - name: The page is really in the window, and the server goes when the window goes
+        run: |
+          # The server leaves by itself 12 seconds after the last page. It is still here, so the page is open.
+          pgrep -f "Orbit.app/Contents/Resources/app/node" > /dev/null
+          osascript -e 'quit app "Orbit"' || pkill -x Orbit
+          for i in $(seq 30); do pgrep -f "Orbit.app" > /dev/null || break; sleep 1; done
+          if pgrep -fl "Orbit.app"; then echo "Something stayed open"; exit 1; fi
+      - name: The trash
+        run: |
+          echo hi > "$HOME/orbit test.txt"
+          /Applications/Orbit.app/Contents/MacOS/Orbit --trash "$HOME/orbit test.txt"
+          [ ! -e "$HOME/orbit test.txt" ]
+      - name: Get Claude Code the way the button does it
+        run: |
+          (bash setup-claude.command < /dev/null > setup.log 2>&1 &)
+          for i in $(seq 60); do sleep 3; found=$(node -e "import('./chat.mjs').then(m => console.log(m.findClaude()))"); [ "$found" != null ] && break; done
+          sleep 5; grep -E '[a-zA-Z]' setup.log | tail -12 | cut -c1-160
+          pkill -f setup-claude.command || true; pkill -f "claude auth login" || true
+          echo "found: $found"; [ "$found" != null ]

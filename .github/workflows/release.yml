@@ -1,22 +1,15 @@
-# Builds the download from the code on this page and puts it under Releases. Started by hand under Actions.
-# GitHub also signs a note for the file that says which code it was made from. Anybody can check that:
+# Builds the downloads from the code on this page and puts them under Releases. Started by hand under Actions.
+# GitHub also signs a note for each file that says which code it was made from. Anybody can check that:
 #   gh attestation verify Orbit-Setup.exe --repo lwykq/orbit
 name: Release
 on:
   workflow_dispatch:
 permissions:
-  contents: write
-  id-token: write
-  attestations: write
+  contents: read
 jobs:
-  release:
+  windows:
     runs-on: windows-latest
     timeout-minutes: 15
-    env:
-      GH_TOKEN: ${{ github.token }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,11 +19,47 @@ jobs:
       - run: build.cmd
         shell: cmd
       - run: python tools/make_setup.py
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows
+          path: out/Orbit-Setup.exe
+          if-no-files-found: error
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: node --test tests/
+      - run: bash build-mac.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac
+          path: out/Orbit.dmg
+          if-no-files-found: error
+  release:
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          path: out
+          merge-multiple: true
       - uses: actions/attest@v4
         with:
-          subject-path: out/Orbit-Setup.exe
+          subject-path: out/Orbit*
       - name: Publish
         run: |
-          version="$(python tools/make_setup.py --version)"
-          gh release create "v$version" out/Orbit-Setup.exe --title "Orbit $version" --notes-file ".github/releases/v$version.md" --target "$GITHUB_SHA"
-          sha256sum out/Orbit-Setup.exe
+          version="$(python3 tools/make_setup.py --version)"
+          gh release create "v$version" out/Orbit-Setup.exe out/Orbit.dmg --title "Orbit $version" --notes-file ".github/releases/v$version.md" --target "$GITHUB_SHA"
+          sha256sum out/Orbit*
