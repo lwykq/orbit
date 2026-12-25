@@ -50,6 +50,13 @@ Name: "{autodesktop}\Orbit"; Filename: "{app}\Orbit.exe"; Comment: "Your Claude 
 Filename: "{app}\Orbit.exe"; Flags: nowait skipifsilent
 
 [Code]
+{ Every page is turned off, but the setup still waits for a click on its button. The double-click was enough, so it presses that itself. }
+procedure CurPageChanged(Page: Integer);
+begin
+  if (Page <= wpReady) and not WizardSilent then
+    PostMessage(WizardForm.Handle, $0111, 0, WizardForm.NextButton.Handle);
+end;
+
 { A program that's still running can't be opened for writing. }
 function IsFree(Name: String): Boolean;
 var
