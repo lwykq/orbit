@@ -3,6 +3,7 @@ import { promises as fs } from 'node:fs'
 import path from 'node:path'
 
 import { chatSource, runningChats } from './data.mjs'
+import { PC } from './system.mjs'
 
 export const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/
 const MAX_LINE = 400_000
@@ -63,7 +64,7 @@ function readMessages(log, isTyped) {
 /** The files Claude wrote or changed in a chat, the last one first, with the lines that went and came. */
 export async function readChanges(dataFolder, id) {
   const source = await chatSource(dataFolder, id)
-  if (source === null) throw new Error('That chat is not on this PC any more.')
+  if (source === null) throw new Error(`That chat is not on this ${PC} any more.`)
   const files = new Map()
   for (const entry of entriesOf(await fs.readFile(source.log, 'utf8').catch(() => ''))) {
     if (entry.type !== 'assistant') continue
@@ -91,7 +92,7 @@ export async function openElsewhere(ours) {
  */
 export async function readChat(dataFolder, id, { find = 0, isWhole = false, ours = new Set() } = {}) {
   const source = await chatSource(dataFolder, id)
-  if (source === null) throw new Error('That chat is not on this PC any more.')
+  if (source === null) throw new Error(`That chat is not on this ${PC} any more.`)
   const log = await fs.readFile(source.log, 'utf8').catch(() => '')
   const messages = readMessages(log, source.isTyped)
   const wanted = messages.findIndex(one => find > 0 && one.at === find)

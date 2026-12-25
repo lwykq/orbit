@@ -1,6 +1,5 @@
 // Serves the galaxy to its own window on this PC, and nobody else.
 // Only 127.0.0.1 is listened on, and every private answer needs a key made at start.
-import { spawn } from 'node:child_process'
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync, promises as fs } from 'node:fs'
 import http from 'node:http'
@@ -14,6 +13,7 @@ import { chatSource, collect } from './data.mjs'
 import { demoChanges, demoChat, demoData, demoTools } from './demo.mjs'
 import { openElsewhere, readChanges, readChat } from './log.mjs'
 import { Schedule } from './schedule.mjs'
+import { loadPath, openFile, openFolder, openSetup, openTerminal, PC } from './system.mjs'
 import { changeTools, readTools } from './tools.mjs'
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
@@ -37,6 +37,7 @@ const SAFE = {
 const key = randomBytes(24).toString('hex')
 const isKey = given => typeof given === 'string' && given.length === key.length && timingSafeEqual(Buffer.from(given), Buffer.from(key))
 
+const ready = loadPath()
 const windows = new Set()
 const choices = new Choices(DATA)
 const emit = event => {
@@ -74,13 +75,6 @@ const reply = (res, body, status = 200) => {
   res.end(JSON.stringify(body))
 }
 
-/** Opens a window that gets Claude Code from Anthropic if it is missing, and lets you sign in there. */
-function openSetup() {
-  if (process.platform !== 'win32') return false
-  spawn('cmd.exe', ['/d', '/c', 'start', 'Claude Code', path.join(HERE, 'setup-claude.cmd')], { detached: true, stdio: 'ignore', windowsHide: true }).unref()
-  return true
-}
-
 /** Your chats, or made-up ones as long as there are none. */
 async function read() {
   if (IS_DEMO) return demoData()
@@ -108,22 +102,6 @@ async function keepFile({ name, data: bytes }) {
   return file
 }
 
-/** These open with the program you use for them. Everything else is only shown in its folder, never started. */
-const OPENS = /\.(html?|pdf|png|jpe?g|gif|webp|svg|mp4|webm|mp3|wav|txt|md|csv|docx|xlsx|pptx)$/i
-
-function openFile(file, isPlace) {
-  if (process.platform !== 'win32') throw new Error('Opening files only works on Windows.')
-  const target = path.normalize(file)
-  spawn('explorer.exe', [isPlace || !OPENS.test(target) ? `/select,"${target}"` : `"${target}"`], { detached: true, stdio: 'ignore', windowsVerbatimArguments: true }).unref()
-}
-
-/** Goes on with a chat in a black window, where Claude Code can do everything it can. */
-function openTerminal({ session, cwd }) {
-  const found = findClaude()
-  if (process.platform !== 'win32' || found === null) throw new Error('That needs Windows and Claude Code.')
-  spawn('cmd.exe', ['/d', '/c', 'start', 'Claude Code', ...found, '--resume', session], { cwd, env: cleanEnv(), detached: true, stdio: 'ignore', windowsHide: true }).unref()
-}
-
 const schedule = new Schedule(choices, async ({ name, words, project }) => {
   const known = project === '' ? null : await choices.project(project)
   const { model = '', effort = '', mode = '' } = known !== null && Object.values(known.how).some(Boolean) ? known.how : (await choices.read()).last
@@ -136,7 +114,7 @@ const schedule = new Schedule(choices, async ({ name, words, project }) => {
 async function find(id) {
   if (demoChat(String(id)) !== null) return { key: String(id), source: null }
   const source = await chatSource(DATA, String(id))
-  if (source === null || source.session === undefined) throw new Error('That chat is not on this PC any more.')
+  if (source === null || source.session === undefined) throw new Error(`That chat is not on this ${PC} any more.`)
   return { key: source.session, source }
 }
 
@@ -213,8 +191,8 @@ const answers = {
   },
   'POST /folder': async (_, res, body) => {
     const folder = body.project ? (await choices.project(body.project))?.folder : (await find(body.id)).source?.cwd
-    if (!folder || !isFolder(folder)) throw new Error('That folder is not on this PC any more.')
-    spawn(process.platform === 'win32' ? 'explorer.exe' : 'open', [path.normalize(folder)], { detached: true, stdio: 'ignore' }).unref()
+    if (!folder || !isFolder(folder)) throw new Error(`That folder is not on this ${PC} any more.`)
+    openFolder(folder)
     reply(res, { ok: true })
   },
   'GET /changes': async (url, res) => {
@@ -231,10 +209,12 @@ const answers = {
   'POST /terminal': async (_, res, body) => {
     const { source } = await find(body.id)
     if (source === null) throw new Error('This chat is made up.')
+    const program = findClaude()
+    if (program === null) throw new Error(`Claude Code is not on this ${PC} yet.`)
     if ((await openElsewhere(chats.pids())).has(source.session)) return reply(res, { isElsewhere: true })
     // Two programs must not write into the same chat.
     await chats.close(source.session)
-    openTerminal({ session: source.session, cwd: isFolder(source.cwd) ? source.cwd : os.homedir() })
+    await openTerminal({ program, session: source.session, cwd: isFolder(source.cwd) ? source.cwd : os.homedir(), env: cleanEnv(), dataFolder: DATA })
     reply(res, { ok: true })
   },
   'GET /tools': async (url, res) => {
@@ -251,7 +231,7 @@ const answers = {
     reply(res, { ok: true, ...(body.do === 'task-run' ? await act(body) : (await act(body, DATA), {})) })
   },
   'POST /file': async (_, res, body) => reply(res, { file: await keepFile(body) }),
-  'POST /setup': async (_, res) => reply(res, { ok: openSetup() }),
+  'POST /setup': async (_, res) => reply(res, { ok: await openSetup(DATA) }),
   'GET /live': async (_, res, __, req) => {
     res.writeHead(200, { ...SAFE, 'Content-Type': 'text/event-stream' })
     res.write(': hello\n\n')
@@ -283,6 +263,8 @@ const server = http.createServer(async (req, res) => {
     const answer = answers[`${req.method} ${url.pathname}`]
     if (answer === undefined) return req.method === 'GET' ? await sendFile(url.pathname, res) : reply(res, { error: 'Not here.' }, 404)
     if (!isKey(req.headers['x-key'])) return reply(res, { error: 'No.' }, 403)
+    // These may start Claude Code, so it has to be findable first.
+    if (req.method === 'POST' || url.pathname === '/tools') await ready
     await answer(url, res, req.method === 'POST' ? await readBody(req) : null, req)
   } catch (error) {
     if (res.headersSent) return res.end()
@@ -298,7 +280,7 @@ server.listen(Number(process.env.ORBIT_PORT ?? 0), '127.0.0.1', async () => {
   // The window that started us reads the address from here.
   if (process.argv.includes('--tell')) process.stdout.write(`http://127.0.0.1:${server.address().port}/#k=${key}\n`)
   leaveSoon()
-  if (!IS_DEMO) schedule.start()
+  if (!IS_DEMO) ready.then(() => schedule.start())
   // Read once now, so the window finds everything ready.
   data().catch(() => {})
 })

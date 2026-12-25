@@ -1,11 +1,10 @@
 // What you change in this app: names, groups, pins and the archive.
 // It is kept in a file of its own. The files of Claude and of the Claude app stay as they are.
-import { execFile } from 'node:child_process'
 import { existsSync, promises as fs } from 'node:fs'
 import path from 'node:path'
-import { promisify } from 'node:util'
 
-const run = promisify(execFile)
+import { moveToBin, PC } from './system.mjs'
+
 const NOTES = "Claude's memory"
 const EMPTY = { chats: {}, groups: {}, projects: {}, last: {}, commands: [], tasks: [], limits: null }
 const COLORS = 8
@@ -143,23 +142,12 @@ export class Choices {
   }
 }
 
-const TO_BIN = `
-$ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName Microsoft.VisualBasic
-foreach ($one in $env:TO_BIN -split '\\|') {
-  if (Test-Path -LiteralPath $one -PathType Container) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteDirectory($one, 'OnlyErrorDialogs', 'SendToRecycleBin') }
-  elseif (Test-Path -LiteralPath $one) { [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile($one, 'OnlyErrorDialogs', 'SendToRecycleBin') }
-}`
-
-/** Moves files to the Recycle Bin, where they can be brought back. */
+/** Moves files to the Recycle Bin or the Trash, where they can be brought back. */
 export async function toBin(files) {
   const there = files.filter(file => existsSync(file))
   if (there.length === 0) return
   const folder = process.env.ORBIT_BIN
   if (folder !== undefined) for (const file of there) await fs.rename(file, path.join(folder, path.basename(file)))
-  else if (process.platform === 'win32') {
-    const shell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-    await run(shell, ['-NoProfile', '-NonInteractive', '-Command', TO_BIN], { env: { ...process.env, TO_BIN: there.join('|') }, windowsHide: true })
-  } else throw new Error('Deleting only works on Windows.')
-  if (there.some(file => existsSync(file))) throw new Error('Windows did not let go of that chat. Try it again in a moment.')
+  else await moveToBin(there)
+  if (there.some(file => existsSync(file))) throw new Error(`Your ${PC} did not let go of that chat. Try it again in a moment.`)
 }

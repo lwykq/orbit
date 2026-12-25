@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline'
 
 import { chatSource } from './data.mjs'
 import { clip, describeTool, openElsewhere } from './log.mjs'
+import { PC } from './system.mjs'
 
 /** A quiet chat's program is closed after this long. The chat itself stays. */
 const IDLE = 10 * 60_000
@@ -44,7 +45,7 @@ function wingetFolders() {
 export function findClaude() {
   if (process.env.ORBIT_CLAUDE) return JSON.parse(process.env.ORBIT_CLAUDE)
   const isWindows = process.platform === 'win32'
-  const folders = [path.join(os.homedir(), '.local', 'bin'), ...(process.env.PATH ?? '').split(path.delimiter), ...(isWindows ? wingetFolders() : [])].filter(Boolean)
+  const folders = [path.join(os.homedir(), '.local', 'bin'), ...(process.env.PATH ?? '').split(path.delimiter), ...(isWindows ? wingetFolders() : [path.join(os.homedir(), '.claude', 'local')])].filter(Boolean)
   for (const folder of folders) {
     const program = path.join(folder, isWindows ? 'claude.exe' : 'claude')
     if (existsSync(program)) return [program]
@@ -112,7 +113,7 @@ export class Chats {
     const words = String(text).trim()
     if (words === '' && images.length === 0) throw new Error('Nothing to send.')
     const source = id === undefined || id === null ? null : await chatSource(this.#set.dataFolder, id)
-    if (id && source === null) throw new Error('That chat is not on this PC any more.')
+    if (id && source === null) throw new Error(`That chat is not on this ${PC} any more.`)
 
     let session = source?.session ?? randomUUID()
     let program = isCopy ? undefined : this.#programs.get(session)
@@ -281,7 +282,7 @@ export class Chats {
         properties: { tool_name: { type: 'string' }, input: { type: 'object' }, tool_use_id: { type: 'string' } },
         required: ['tool_name', 'input'],
       }
-      return say({ tools: [{ name: 'ask', description: 'Asks the person at this PC for a yes or no.', inputSchema }] })
+      return say({ tools: [{ name: 'ask', description: `Asks the person at this ${PC} for a yes or no.`, inputSchema }] })
     }
     if (body.method !== 'tools/call') return say({})
 

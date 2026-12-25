@@ -7,6 +7,7 @@ import path from 'node:path'
 
 import { cleanEnv, findClaude } from './chat.mjs'
 import { toBin } from './choices.mjs'
+import { PC } from './system.mjs'
 
 const CONFIG = process.env.CLAUDE_CONFIG_DIR ?? path.join(os.homedir(), '.claude')
 const ABOUT = path.join(CONFIG, 'CLAUDE.md')
@@ -18,7 +19,7 @@ const SIGN_IN = 4 * 60_000
 /** Runs a command of Claude Code and gives what it says. No shell is in between. */
 function claude(args, wait = 60_000) {
   const found = findClaude()
-  if (found === null) throw new Error('Claude Code is not on this PC yet.')
+  if (found === null) throw new Error(`Claude Code is not on this ${PC} yet.`)
   const [program, ...before] = found
   return new Promise((resolve, reject) =>
     execFile(program, [...before, ...args], { cwd: os.homedir(), env: cleanEnv(), windowsHide: true, timeout: wait, maxBuffer: 64_000_000 }, (error, out, trouble) => {
