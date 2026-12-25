@@ -15,12 +15,12 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("Galaxy Brain")]
-[assembly: AssemblyProduct("Galaxy Brain")]
+[assembly: AssemblyTitle("Orbit")]
+[assembly: AssemblyProduct("Orbit")]
 [assembly: AssemblyCompany("lwykq")]
 [assembly: AssemblyVersion("1.0.0.0")]
 
-namespace GalaxyBrain
+namespace Orbit
 {
     static class Program
     {
@@ -30,7 +30,7 @@ namespace GalaxyBrain
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
 
         public static readonly string Folder = AppDomain.CurrentDomain.BaseDirectory;
-        public static string Title = "Galaxy Brain";
+        public static string Title = "Orbit";
         public static string Data;
         public static int ShowYourself;
         /// <summary>"--demo" shows made-up chats.</summary>
@@ -48,13 +48,13 @@ namespace GalaxyBrain
                 if (known.TryGetValue("title", out value)) Title = (string)value;
                 if (known.TryGetValue("data", out value)) Data = (string)value;
             }
-            if (Data == null) Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), Title);
-            string other = Environment.GetEnvironmentVariable("GALAXY_DATA");
+            if (Data == null) Data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "lwykq", Title);
+            string other = Environment.GetEnvironmentVariable("ORBIT_DATA");
             if (!string.IsNullOrEmpty(other)) Data = other;
             if (IsDemo) Data = Path.Combine(Data, "demo");
 
             // One window is enough. A second start brings the first one to the front.
-            string id = "GalaxyBrain." + Convert.ToBase64String(Encoding.UTF8.GetBytes(Data.ToLowerInvariant())).Replace("/", "_").TrimEnd('=');
+            string id = "Orbit." + Convert.ToBase64String(Encoding.UTF8.GetBytes(Data.ToLowerInvariant())).Replace("/", "_").TrimEnd('=');
             if (id.Length > 120) id = id.Substring(0, 60) + id.Substring(id.Length - 60);
             ShowYourself = RegisterWindowMessage(id);
             bool isFirst;
@@ -206,11 +206,27 @@ namespace GalaxyBrain
             page.PermissionRequested += (s, e) => { if (e.PermissionKind != CoreWebView2PermissionKind.ClipboardRead) e.State = CoreWebView2PermissionState.Deny; };
             page.WebMessageReceived += (s, e) =>
             {
-                if (home == null || !e.Source.StartsWith(new Uri(home).GetLeftPart(UriPartial.Authority) + "/") || e.TryGetWebMessageAsString() != "folder") return;
-                BeginInvoke(new Action(() => page.PostWebMessageAsString(PickFolder())));
+                if (home == null || !e.Source.StartsWith(new Uri(home).GetLeftPart(UriPartial.Authority) + "/")) return;
+                string wish = e.TryGetWebMessageAsString();
+                if (wish == "look") Blink();
+                if (wish == "folder") BeginInvoke(new Action(() => page.PostWebMessageAsString(PickFolder())));
             };
             page.ProcessFailed += (s, e) => { if (e.ProcessFailedKind == CoreWebView2ProcessFailedKind.RenderProcessExited) page.Reload(); };
             page.ContainsFullScreenElementChanged += (s, e) => FullScreen(page.ContainsFullScreenElement);
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        struct FlashInfo { public uint Size; public IntPtr Window; public uint Flags; public uint Count; public uint Pause; }
+        [DllImport("user32.dll")]
+        static extern bool FlashWindowEx(ref FlashInfo info);
+
+        /// <summary>The icon in the taskbar blinks until you look. It never comes to the front by itself.</summary>
+        void Blink()
+        {
+            if (Form.ActiveForm == this) return;
+            var info = new FlashInfo { Window = Handle, Flags = 2 | 12, Count = 3 };
+            info.Size = (uint)Marshal.SizeOf(info);
+            FlashWindowEx(ref info);
         }
 
         /// <summary>The folder window of Windows. Gives nothing when it is closed.</summary>
@@ -253,7 +269,7 @@ namespace GalaxyBrain
                 UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Program.Data,
                 RedirectStandardOutput = true, RedirectStandardError = true, StandardOutputEncoding = Encoding.UTF8, StandardErrorEncoding = Encoding.UTF8,
             };
-            start.EnvironmentVariables["GALAXY_DATA"] = Program.Data;
+            start.EnvironmentVariables["ORBIT_DATA"] = Program.Data;
             var wrong = new StringBuilder();
             server = new Process { StartInfo = start, EnableRaisingEvents = true };
             server.ErrorDataReceived += (s, e) => { if (e.Data != null && wrong.Length < 4000) wrong.AppendLine(e.Data); };
