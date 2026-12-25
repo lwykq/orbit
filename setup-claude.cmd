@@ -1,5 +1,5 @@
 @echo off
-rem Opened by the app when Claude Code is missing or not signed in. It only runs Anthropic's own program.
+rem Orbit opens this when Claude Code is missing or not signed in. It only runs Anthropic's own program.
 title Claude Code
 call :find
 if defined CLAUDE goto login
