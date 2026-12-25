@@ -95,7 +95,7 @@ const firstOf = async name => ((await choices.project(name)) === null ? (await d
 
 /** Keeps a file in our own folder, where Claude may read it. Gives its place. */
 async function keepFile({ name, data: bytes }) {
-  const safe = path.basename(String(name)).replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120)
+  const safe = String(name).split(/[\\/]/).at(-1).replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120)
   const file = path.join(DATA, 'files', randomBytes(4).toString('hex'), safe || 'file')
   await fs.mkdir(path.dirname(file), { recursive: true })
   await fs.writeFile(file, Buffer.from(String(bytes), 'base64'))
