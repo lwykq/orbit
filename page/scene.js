@@ -560,7 +560,48 @@ const normal = v => {
 }
 const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 
-function makeComets() {
+/** The hole's disk turns around this. */
+const AXIS = normal([0.12, 0.99, 0.045])
+
+/** Dust: a slow swirl around the hole, and far stars that never move. `stir` moves the swirl. */
+export function makeDust() {
+  const axisA = normal(cross(AXIS, [0, 0, 1]))
+  const axisB = cross(AXIS, axisA)
+  const next = chance(5)
+  const grains = Array.from({ length: SWIRL }, () => {
+    const far = HOLE * (5.5 + 11 * Math.pow(next(), 0.8))
+    return { far, start: next() * 6.283, high: (next() - 0.5) * far * 1.5, speed: 0.011 * Math.pow(far, -1.2), glow: 0.16 + next() * 0.5 }
+  })
+  const data = new Float32Array((SWIRL + FAR + SPIRALS) * STAR)
+  for (let i = 0; i < FAR; i += 1) {
+    const at = normal([next() - 0.5, next() - 0.5, next() - 0.5])
+    const far = 1.1 + next() * 5
+    const isBright = next() > 0.97
+    const color = next() < 0.6 ? next() * 0.7 : -next()
+    data.set([at[0] * far, at[1] * far, at[2] * far, isBright ? 0.03 : 0.006 + next() * 0.008, isBright ? 0.55 : 0.08 + next() * 0.32, 0, 0, color, 0], (SWIRL + i) * STAR)
+  }
+  for (let i = 0; i < SPIRALS; i += 1) {
+    const at = normal([next() - 0.5, next() - 0.5, next() - 0.5])
+    const far = 9 + next() * 5
+    data.set([at[0] * far, at[1] * far, at[2] * far, 0.16 + next() * next() * 0.5, 0.3 + next() * 0.3, 0, 0, next() * 1.6 - 0.9, SPIRAL], (SWIRL + FAR + i) * STAR)
+  }
+
+  function stir(time, born) {
+    grains.forEach((grain, i) => {
+      const angle = grain.start + time * grain.speed
+      const [c, s] = [Math.cos(angle) * grain.far, Math.sin(angle) * grain.far]
+      const at = i * STAR
+      for (let k = 0; k < 3; k += 1) data[at + k] = axisA[k] * c + axisB[k] * s + AXIS[k] * grain.high
+      data[at + 3] = 0.0078
+      data[at + 4] = grain.glow * born
+      data[at + 6] = Math.max(0, 1 - (grain.far / HOLE - 5.5) / 6)
+    })
+  }
+
+  return { data, count: SWIRL + FAR + SPIRALS, stir }
+}
+
+export function makeComets() {
   const next = chance(77)
   return Array.from({ length: COMETS }, () => {
     const tilt = normal([(next() - 0.5) * 1.1, (next() - 0.5) * 1.1, 1])
@@ -573,7 +614,7 @@ function makeComets() {
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
   if (gl === null || (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) === null) {
-    throw new Error('WebGL 2 is off or missing')
+    throw new Error('no WebGL 2')
   }
 
   function compile(type, source) {
@@ -641,40 +682,8 @@ export function createScene(canvas) {
     gl.STATIC_DRAW,
   )
 
-  // ---- dust: a slow swirl around the hole, and far stars that never move
-  const axis = normal([0.12, 0.99, 0.045])
-  const axisA = normal(cross(axis, [0, 0, 1]))
-  const axisB = cross(axis, axisA)
-  const next = chance(5)
-  const grains = Array.from({ length: SWIRL }, () => {
-    const far = HOLE * (5.5 + 11 * Math.pow(next(), 0.8))
-    return { far, start: next() * 6.283, high: (next() - 0.5) * far * 1.5, speed: 0.011 * Math.pow(far, -1.2), glow: 0.16 + next() * 0.5 }
-  })
-  const dustData = new Float32Array((SWIRL + FAR + SPIRALS) * STAR)
-  for (let i = 0; i < FAR; i += 1) {
-    const at = normal([next() - 0.5, next() - 0.5, next() - 0.5])
-    const far = 1.1 + next() * 5
-    const isBright = next() > 0.97
-    const color = next() < 0.6 ? next() * 0.7 : -next()
-    dustData.set([at[0] * far, at[1] * far, at[2] * far, isBright ? 0.03 : 0.006 + next() * 0.008, isBright ? 0.55 : 0.08 + next() * 0.32, 0, 0, color, 0], (SWIRL + i) * STAR)
-  }
-  for (let i = 0; i < SPIRALS; i += 1) {
-    const at = normal([next() - 0.5, next() - 0.5, next() - 0.5])
-    const far = 9 + next() * 5
-    dustData.set([at[0] * far, at[1] * far, at[2] * far, 0.16 + next() * next() * 0.5, 0.3 + next() * 0.3, 0, 0, next() * 1.6 - 0.9, SPIRAL], (SWIRL + FAR + i) * STAR)
-  }
-
-  function stirDust(time, born) {
-    grains.forEach((grain, i) => {
-      const angle = grain.start + time * grain.speed
-      const [c, s] = [Math.cos(angle) * grain.far, Math.sin(angle) * grain.far]
-      const at = i * STAR
-      for (let k = 0; k < 3; k += 1) dustData[at + k] = axisA[k] * c + axisB[k] * s + axis[k] * grain.high
-      dustData[at + 3] = 0.0078
-      dustData[at + 4] = grain.glow * born
-      dustData[at + 6] = Math.max(0, 1 - (grain.far / HOLE - 5.5) / 6)
-    })
-  }
+  const axis = AXIS
+  const { data: dustData, stir: stirDust } = makeDust()
 
   // ---- drawing surfaces
   let targets = null

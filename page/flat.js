@@ -1,14 +1,27 @@
 // The galaxy without a graphics chip: the same stars and lines, drawn flat with a simple pen.
 // Some old and some virtual computers have no WebGL 2, and the chats should open there too.
-import { END, PLANET, SHADOW, STAR } from './scene.js'
+import { BUSY, CALLS, END, makeComets, makeDust, PLANET, SHADOW, STAR } from './scene.js'
+
+/** Pictures taken out of the real sky. How much of the galaxy each one shows from edge to edge: the hole's in lengths, a cloud's in its own widths. */
+const HOLE_WIDE = 0.883
+const CLOUD_WIDE = 4.02
+const CLOUDS = 4
+/** The cloud pictures are stored bright, so they get darker again here. */
+const CLOUD_LIGHT = 0.5
+/** A light trail is drawn with this many short lines. */
+const TRAIL = 40
 
 const COLD = [150, 185, 255]
 const PALE = [235, 240, 255]
 const GOLD = [255, 205, 135]
+const WAITS = [255, 140, 56]
+const WORKS = [115, 255, 199]
 
 const mix = (a, b, t) => a.map((n, k) => Math.round(n + (b[k] - n) * t))
 const tint = (color, light) => `rgba(${color.join()},${light.toFixed(3)})`
 const colorOf = warm => (warm < 0 ? mix(PALE, GOLD, Math.min(1, -warm)) : mix(PALE, COLD, Math.min(1, warm)))
+
+const dustInks = [PALE, COLD, GOLD].map(color => tint(color, 1))
 
 /** Takes the same orders as createScene in scene.js. `why` is what went wrong there. */
 export function createFlat(canvas, why) {
@@ -22,7 +35,35 @@ export function createFlat(canvas, why) {
     pen = sheet.getContext('2d')
   }
 
-  function draw({ camera, born, calm, clouds = [], points, pointCount, edges, edgeCount }) {
+  const picture = name => Object.assign(new Image(), { src: `sky-${name}.webp` })
+  const isReady = image => image.complete && image.naturalWidth > 0
+  const far = picture('far')
+  const ring = picture('hole')
+  const puffs = Array.from({ length: CLOUDS }, (_, n) => picture(`cloud${n}`))
+  const comets = makeComets()
+  const dust = makeDust()
+
+  /** Every cloud picture once in every color it is needed in. */
+  const dyed = new Map()
+  function dye(n, gas) {
+    const name = `${n % CLOUDS} ${gas}`
+    if (dyed.has(name)) return dyed.get(name)
+    const from = puffs[n % CLOUDS]
+    if (!isReady(from)) return null
+    const cloud = document.createElement('canvas')
+    cloud.width = from.naturalWidth
+    cloud.height = from.naturalHeight
+    const brush = cloud.getContext('2d')
+    brush.drawImage(from, 0, 0)
+    brush.globalCompositeOperation = 'multiply'
+    const top = Math.max(...gas)
+    brush.fillStyle = `rgb(${gas.map(part => Math.round(255 * (0.12 + 0.88 * (part / top)))).join()})`
+    brush.fillRect(0, 0, cloud.width, cloud.height)
+    dyed.set(name, cloud)
+    return cloud
+  }
+
+  function draw({ camera, time, born, calm, clouds = [], points, pointCount, edges, edgeCount }) {
     const dense = Math.min(window.devicePixelRatio || 1, 2)
     const [wide, high] = [Math.max(2, Math.round(canvas.clientWidth * dense)), Math.max(2, Math.round(canvas.clientHeight * dense))]
     if (sheet.width !== wide || sheet.height !== high) [sheet.width, sheet.height] = [wide, high]
@@ -44,6 +85,13 @@ export function createFlat(canvas, why) {
       pen.arc(x, y, r, 0, 7)
       pen.fill()
     }
+    const arc = (spot, r, from, to, color) => {
+      pen.strokeStyle = color
+      pen.lineWidth = 1.4 * dense
+      pen.beginPath()
+      pen.arc(spot.x, spot.y, r, from, to)
+      pen.stroke()
+    }
     const glow = (x, y, r, stops) => {
       const paint = pen.createRadialGradient(x, y, 0, x, y, r)
       stops.forEach(([at, color]) => paint.addColorStop(at, color))
@@ -55,16 +103,52 @@ export function createFlat(canvas, why) {
     pen.fillRect(0, 0, wide, high)
     pen.globalCompositeOperation = 'lighter'
 
-    for (const cloud of clouds) {
-      const at = cloud.at && place(cloud.at, 0)
-      if (!at) continue
-      const color = cloud.tint.map(part => Math.min(255, Math.round(part * 900)))
-      glow(at.x, at.y, Math.max(8, at.size * 0.42), [[0, tint(color, 0.42 * born)], [0.5, tint(color, 0.14 * born)], [1, tint(color, 0)]])
+    // The far sky drifts a little when you turn. Twice, because it is brighter in 3D.
+    if (isReady(far)) {
+      const zoom = Math.max(wide / far.naturalWidth, high / far.naturalHeight) * 1.16
+      const [w, h] = [far.naturalWidth * zoom, far.naturalHeight * zoom]
+      for (let n = 0; n < 2; n += 1) pen.drawImage(far, (wide - w) / 2 + ahead[0] * (w - wide) * 0.45, (high - h) / 2 - ahead[1] * (h - high) * 0.45, w, h)
     }
 
     const hole = place([0, 0, 0], 0)
     const shadow = hole === null ? 0 : hole.size * SHADOW * born
     const isHidden = at => hole !== null && at.deep > hole.deep && Math.hypot(at.x - hole.x, at.y - hole.y) < shadow
+
+    clouds.forEach((cloud, n) => {
+      const at = place(cloud.at, 0)
+      const image = at && dye(n, cloud.gas)
+      if (!image) return
+      const size = at.size * cloud.wide * CLOUD_WIDE
+      const light = Math.min(1, (Math.max(...cloud.tint) / Math.max(...cloud.gas)) * born * CLOUD_LIGHT)
+      const stamp = (x, y, turn, w, h, alpha) => {
+        pen.globalAlpha = alpha
+        pen.save()
+        pen.translate(x, y)
+        pen.rotate(turn)
+        pen.drawImage(image, -w / 2, -h / 2, w, h)
+        pen.restore()
+      }
+      stamp(at.x, at.y, n * 1.9, size, size, light)
+      // The hole bends the light: every cloud shows up once more, small, on its other side.
+      if (hole !== null) {
+        const turn = Math.atan2(hole.y - at.y, hole.x - at.x)
+        stamp(hole.x + Math.cos(turn) * shadow * 2.5, hole.y + Math.sin(turn) * shadow * 2.5, turn, shadow * 2, shadow * 3.6, Math.min(1, light * 1.7))
+      }
+    })
+    pen.globalAlpha = 1
+
+    dust.stir(time, born)
+    for (let i = 0; i < dust.count; i += 1) {
+      const at = i * STAR
+      const spot = place(dust.data, at)
+      if (spot === null || spot.x < 0 || spot.y < 0 || spot.x > wide || spot.y > high || isHidden(spot)) continue
+      const size = spot.size * dust.data[at + 3]
+      pen.globalAlpha = Math.min(1, dust.data[at + 4] * Math.min(1, 0.35 + size * 0.12))
+      pen.fillStyle = dustInks[dust.data[at + 6] > 0.3 ? 2 : dust.data[at + 7] > 0.25 ? 1 : 0]
+      const dot = Math.min(2.4, Math.max(1, size * 0.16)) * dense
+      pen.fillRect(spot.x, spot.y, dot, dot)
+    }
+    pen.globalAlpha = 1
 
     pen.lineWidth = dense
     for (let i = 0; i + 1 < edgeCount; i += 2) {
@@ -79,24 +163,36 @@ export function createFlat(canvas, why) {
       pen.stroke()
     }
 
+    // Light trails: bright at the head, fading behind it.
+    pen.lineWidth = 1.5 * dense
+    for (const { side, front, far: out, speed, start, tail } of comets) {
+      const now = start + time * speed
+      let last = null
+      for (let n = 0; n <= TRAIL; n += 1) {
+        const angle = now - Math.sign(speed) * tail * (n / TRAIL)
+        const [c, d] = [Math.cos(angle) * out, Math.sin(angle) * out]
+        const spot = place([side[0] * c + front[0] * d, side[1] * c + front[1] * d, side[2] * c + front[2] * d], 0)
+        if (spot !== null && last !== null && !isHidden(spot)) {
+          pen.strokeStyle = tint([214, 224, 255], 0.85 * (1 - n / TRAIL) ** 1.3 * born)
+          pen.beginPath()
+          pen.moveTo(last.x, last.y)
+          pen.lineTo(spot.x, spot.y)
+          pen.stroke()
+        }
+        last = spot
+      }
+    }
+
     if (shadow > 0.5) {
-      const bright = 0.45 + 0.55 * calm
-      glow(hole.x, hole.y, shadow * 3.2, [[0, tint(GOLD, 0)], [0.29, tint([255, 170, 90], 0.75 * bright)], [0.42, tint([255, 130, 50], 0.22 * bright)], [1, tint([255, 110, 40], 0)]])
       pen.globalCompositeOperation = 'source-over'
-      circle(hole.x, hole.y, shadow, '#000')
+      circle(hole.x, hole.y, shadow * 0.98, '#000')
       pen.globalCompositeOperation = 'lighter'
-      pen.lineWidth = Math.max(dense, shadow * 0.09)
-      pen.strokeStyle = tint([255, 236, 205], 0.95 * bright)
-      pen.beginPath()
-      pen.arc(hole.x, hole.y, shadow, 0, 7)
-      pen.stroke()
-      // The disc in front of it, thinner toward its ends.
-      const disc = pen.createLinearGradient(hole.x - shadow * 2.6, 0, hole.x + shadow * 2.6, 0)
-      for (const [at, light] of [[0, 0], [0.3, 0.75], [0.5, 1], [0.7, 0.75], [1, 0]]) disc.addColorStop(at, tint([255, 226, 180], light * bright))
-      pen.fillStyle = disc
-      pen.beginPath()
-      pen.ellipse(hole.x, hole.y + shadow * 0.12, shadow * 2.6, shadow * 0.13, 0.04, 0, 7)
-      pen.fill()
+      if (isReady(ring)) {
+        const size = hole.size * HOLE_WIDE * born
+        pen.globalAlpha = 0.35 + 0.65 * calm
+        pen.drawImage(ring, hole.x - size / 2, hole.y - size / 2, size, size)
+        pen.globalAlpha = 1
+      }
     }
 
     for (let i = 0; i < pointCount; i += 1) {
@@ -110,6 +206,15 @@ export function createFlat(canvas, why) {
       else {
         if (size > 5) glow(spot.x, spot.y, size * 0.5, [[0, tint(color, Math.min(0.55, light * 0.5))], [0.3, tint(color, Math.min(0.14, light * 0.12))], [1, tint(color, 0)]])
         circle(spot.x, spot.y, Math.max(0.7 * dense, size * 0.07), tint(color, Math.min(1, light)))
+        const mark = points[at + 8]
+        if (mark === CALLS) {
+          // A ring that runs outward, again and again: this one waits for an answer.
+          const wave = (time * 0.28 + i * 0.137) % 1
+          arc(spot, size * (0.125 + wave * 0.35), 0, 7, tint(WAITS, Math.min(1, (1 - wave) ** 1.5 * light)))
+        } else if (mark === BUSY) {
+          // Claude is working on this one now.
+          arc(spot, size * 0.33, time * 3.5, time * 3.5 + 4.4, tint(WORKS, Math.min(1, light)))
+        }
       }
     }
   }
