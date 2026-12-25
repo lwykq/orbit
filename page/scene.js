@@ -614,8 +614,11 @@ export function makeComets() {
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
   if (gl === null || (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) === null) {
-    throw new Error('no WebGL 2')
+    throw new Error('no graphics chip')
   }
+  // Without a driver the processor paints everything itself, and that takes far too long for this scene.
+  const chip = gl.getParameter(gl.getExtension('WEBGL_debug_renderer_info')?.UNMASKED_RENDERER_WEBGL ?? gl.RENDERER)
+  if (/swiftshader|basic render|llvmpipe|software/i.test(chip)) throw new Error('no graphics chip')
 
   function compile(type, source) {
     const shader = gl.createShader(type)

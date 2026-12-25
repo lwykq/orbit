@@ -26,13 +26,14 @@ const dustInks = [PALE, COLD, GOLD].map(color => tint(color, 1))
 /** Takes the same orders as createScene in scene.js. `why` is what went wrong there. */
 export function createFlat(canvas, why) {
   let sheet = canvas
-  let pen = canvas.getContext('2d')
+  // There is no chip that could help, so the pen stays on the processor. That is about three times as fast.
+  let pen = canvas.getContext('2d', { willReadFrequently: true })
   if (pen === null) {
     // The canvas already belongs to WebGL, so the pen gets one of its own above it.
     sheet = document.createElement('canvas')
     sheet.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none'
     canvas.after(sheet)
-    pen = sheet.getContext('2d')
+    pen = sheet.getContext('2d', { willReadFrequently: true })
   }
 
   const picture = name => Object.assign(new Image(), { src: `sky-${name}.webp` })
@@ -63,8 +64,9 @@ export function createFlat(canvas, why) {
     return cloud
   }
 
+  let quality = 1
   function draw({ camera, time, born, calm, clouds = [], points, pointCount, edges, edgeCount }) {
-    const dense = Math.min(window.devicePixelRatio || 1, 2)
+    const dense = Math.min(window.devicePixelRatio || 1, 2) * quality
     const [wide, high] = [Math.max(2, Math.round(canvas.clientWidth * dense)), Math.max(2, Math.round(canvas.clientHeight * dense))]
     if (sheet.width !== wide || sheet.height !== high) [sheet.width, sheet.height] = [wide, high]
     const { eye, ahead, right, up, lens, shift } = camera
@@ -219,5 +221,5 @@ export function createFlat(canvas, why) {
     }
   }
 
-  return { why, draw, heads: () => [], setQuality: () => {} }
+  return { why, draw, heads: () => [], setQuality: next => (quality = next) }
 }
