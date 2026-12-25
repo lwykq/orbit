@@ -1,4 +1,4 @@
-"""Makes app/icon.ico and page/icon.png from a picture of the black hole (see shoot.mjs)."""
+"""Makes app/icon.ico, app/mac/icon.png and page/icon.png from a picture of the black hole (see shoot.mjs)."""
 import sys
 from pathlib import Path
 
@@ -15,6 +15,10 @@ def main(picture):
     icon = hole.convert("RGBA")
     icon.putalpha(mask.resize((SIZE, SIZE), Image.LANCZOS))
     icon.resize((256, 256), Image.LANCZOS).save(HERE / "page" / "icon.png")
+    # A Mac wants some room around it.
+    room = Image.new("RGBA", (SIZE, SIZE))
+    room.alpha_composite(icon.resize((856, 856), Image.LANCZOS), (84, 84))
+    room.save(HERE / "app" / "mac" / "icon.png", optimize=True)
     # At small sizes the ring needs all the room it can get.
     close = icon.copy()
     middle = hole.crop((160, 160, 864, 864)).resize((SIZE, SIZE), Image.LANCZOS).convert("RGBA")
