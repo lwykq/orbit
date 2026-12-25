@@ -390,7 +390,8 @@ let counted = performance.now()
 function placeLabels(now) {
   frames += 1
   if (now - counted > 1000) {
-    $('speed').textContent = `${data.name} · ${Math.round((frames * 1000) / (now - counted))} fps`
+    const why = galaxy.trouble()
+    $('speed').textContent = why === undefined ? `${data.name} · ${Math.round((frames * 1000) / (now - counted))} fps` : `simple sky: ${why.slice(0, 90)}`
     frames = 0
     counted = now
   }

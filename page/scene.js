@@ -573,7 +573,7 @@ function makeComets() {
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
   if (gl === null || (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) === null) {
-    throw new Error('This computer cannot draw the galaxy: WebGL 2 is off or missing.')
+    throw new Error('WebGL 2 is off or missing')
   }
 
   function compile(type, source) {

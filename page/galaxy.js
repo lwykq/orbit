@@ -1,4 +1,5 @@
 // Places chats as stars around the black hole, moves the camera, and finds what the pointer is on.
+import { createFlat } from './flat.js'
 import { BUSY, CALLS, END, HOLE, PLANET, SHADOW, STAR, chance, createScene } from './scene.js'
 
 const HOME = { yaw: 0, pitch: 0.05, dist: 3.3, target: [0, 0, 0] }
@@ -92,8 +93,22 @@ function makeOrbit(n, count, pole, next) {
   return { side, front: cross(lean, side), far, speed: 0.0011 * far ** -1.5, start: next() * FULL_TURN }
 }
 
+function openScene(canvas) {
+  try {
+    return createScene(canvas)
+  } catch (error) {
+    return createFlat(canvas, error.message)
+  }
+}
+
 export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame }) {
-  const scene = createScene(canvas)
+  let scene = openScene(canvas)
+  // A driver update or a long sleep can take the picture away. Then everything is painted again.
+  canvas.addEventListener('webglcontextlost', event => event.preventDefault())
+  canvas.addEventListener('webglcontextrestored', () => {
+    scene = openScene(canvas)
+    scene.setQuality(QUALITIES[quality])
+  })
   let pages = []
   let groups = []
   let stars = []
@@ -542,6 +557,8 @@ export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame
     zoom,
     project,
     start: () => requestAnimationFrame(tick),
+    /** Why the sky is the simple one, or undefined. */
+    trouble: () => scene.why,
     bloom: () => {
       isBorn = true
     },
