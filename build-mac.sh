@@ -23,10 +23,11 @@ done
 lipo -create "$WORK/orbit-arm64" "$WORK/orbit-x86_64" -output "$APP/Contents/MacOS/Orbit"
 
 # Node, checked against the list of nodejs.org
-curl -fsSL "https://nodejs.org/dist/$NODE/SHASUMS256.txt" -o "$WORK/sums"
+fetch() { curl -fsSL --retry 6 --retry-delay 5 --retry-all-errors "https://nodejs.org/dist/$NODE/$1" -o "$2"; }
+fetch SHASUMS256.txt "$WORK/sums"
 for chip in arm64 x64; do
   file=node-$NODE-darwin-$chip.tar.gz
-  curl -fsSL "https://nodejs.org/dist/$NODE/$file" -o "$WORK/$file"
+  fetch "$file" "$WORK/$file"
   (cd "$WORK" && grep " $file\$" sums | shasum -a 256 -c -)
   tar -xzf "$WORK/$file" -C "$WORK"
 done
