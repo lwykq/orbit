@@ -1,7 +1,7 @@
 // The bar on the left: projects, pinned chats and the latest ones.
 import { COLORS } from './galaxy.js'
 import { limitBars } from './tools.js'
-import { h, icon } from './ui.js'
+import { h, icon, keys } from './ui.js'
 
 const LATEST = 14
 
@@ -57,14 +57,14 @@ export function createSide(side, { state, groups, isNew, onTools, onOpenGroup, o
     const rows = h(
       'div',
       { class: 'rows' },
-      h('button', { class: 'row-do', onclick: onNew }, icon('edit'), h('span', {}, 'New chat'), h('em', {}, 'Ctrl N')),
-      h('button', { class: 'row-do', onclick: () => onList() }, icon('search'), h('span', {}, 'Search'), h('em', {}, 'Ctrl K')),
+      h('button', { class: 'row-do', onclick: onNew }, icon('edit'), h('span', {}, 'New chat'), h('em', {}, keys('N'))),
+      h('button', { class: 'row-do', onclick: () => onList() }, icon('search'), h('span', {}, 'Search'), h('em', {}, keys('K'))),
       part('Projects', all.map(group => project(group, view)), h('button', { class: 'round', title: 'New project', 'aria-label': 'New project', onclick: onNewProject }, icon('in'))),
       part('Pinned', chats.filter(page => page.isPinned).map(page => chat(page, view))),
       part('Latest', chats.filter(page => !page.isPinned).slice(0, LATEST).map(page => chat(page, view))),
       archived?.length > 0 ? h('button', { class: 'row-do', onclick: () => onList('archived') }, icon('archive'), h('span', {}, 'Archived'), h('em', {}, String(archived.length))) : '',
     )
-    side.replaceChildren(rows, h('div', { class: 'foot' }, h('button', { class: 'row-do', onclick: onTools }, icon('tools'), h('span', {}, 'Tools'), h('em', {}, 'Ctrl ,')), limitBars(state().limits)))
+    side.replaceChildren(rows, h('div', { class: 'foot' }, h('button', { class: 'row-do', onclick: onTools }, icon('tools'), h('span', {}, 'Tools'), h('em', {}, keys(','))), limitBars(state().limits)))
     rows.scrollTop = top
   }
 

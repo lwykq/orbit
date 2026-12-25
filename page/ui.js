@@ -1,6 +1,26 @@
 // Small helpers for building the page. Text always goes in as text, never as HTML,
 // so nothing written in a chat can run here.
 
+const isMac = /Mac/.test(navigator.platform)
+/** What things are called on this computer. */
+export const PC = isMac ? 'Mac' : 'PC'
+export const BIN = isMac ? 'Trash' : 'Recycle Bin'
+export const keys = key => (isMac ? `⌘ ${key}` : `Ctrl ${key}`)
+
+/** Puts words on the clipboard. The second way is for a window where the first is locked. */
+export async function copyWords(words) {
+  try {
+    await navigator.clipboard.writeText(words)
+  } catch {
+    const box = Object.assign(document.createElement('textarea'), { value: words })
+    ;(document.querySelector('dialog[open]') ?? document.body).append(box)
+    box.select()
+    const isDone = document.execCommand('copy')
+    box.remove()
+    if (!isDone) throw new Error('That could not be copied.')
+  }
+}
+
 /** Makes an element: `h('button', { class: 'pill', onclick }, 'Go')`. */
 export function h(tag, props = {}, ...children) {
   const element = document.createElement(tag)
@@ -121,7 +141,7 @@ export function markdown(text) {
       const code = take(next => !next.trim().startsWith(fence[1]))
       i += 1
       const words = code.join('\n')
-      const button = h('button', { type: 'button', class: 'copy', onclick: () => navigator.clipboard.writeText(words).then(() => ((button.textContent = 'Copied'), setTimeout(() => (button.textContent = 'Copy'), 1500))) }, 'Copy')
+      const button = h('button', { type: 'button', class: 'copy', onclick: () => copyWords(words).then(() => ((button.textContent = 'Copied'), setTimeout(() => (button.textContent = 'Copy'), 1500))) }, 'Copy')
       out.push(h('div', { class: 'code' }, h('small', {}, fence[2]), button, h('pre', {}, h('code', {}, words))))
     } else if (line.trim() === '') i += 1
     else if (heading !== null) {

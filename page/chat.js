@@ -3,7 +3,7 @@ import { get, post } from './api.js'
 import { how, knobs, projectOf, sendFile, setHow } from './knobs.js'
 import { calendar } from './tokens.js'
 import { limitBars } from './tools.js'
-import { ago, h, icon, markdown, short } from './ui.js'
+import { ago, h, icon, markdown, PC, short } from './ui.js'
 
 const MAX_PICTURE = 5_000_000
 
@@ -284,7 +284,7 @@ export function createPanel(panel, { state, onClose, onOpenPage, onChange, onMen
     h(
       'div',
       { class: 'card' },
-      h('p', {}, isMissing ? 'To talk to Claude you need Claude Code, a program from Anthropic. It is not on this PC yet.' : 'Claude Code is on this PC, but nobody is signed in.'),
+      h('p', {}, isMissing ? `To talk to Claude you need Claude Code, a program from Anthropic. It is not on this ${PC} yet.` : `Claude Code is on this ${PC}, but nobody is signed in.`),
       h('p', { class: 'quiet' }, isMissing ? 'A small window opens, gets it and lets you sign in. You need a paid Claude plan or API credit.' : 'A small window opens and lets you sign in with Anthropic. Then send your message again.'),
       h('div', { class: 'row' }, h('button', { class: 'pill main', onclick: () => post('/setup', {}).then(({ ok }) => say(ok ? 'Look for the small window' : 'Get it at claude.com/claude-code'), error => say(error.message)) }, isMissing ? 'Get Claude Code' : 'Sign in')),
     )

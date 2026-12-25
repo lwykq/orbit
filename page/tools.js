@@ -2,7 +2,7 @@
 import { get, post } from './api.js'
 import { projectNames } from './knobs.js'
 import { ask, askSure } from './menu.js'
-import { ago, h, icon } from './ui.js'
+import { ago, BIN, h, icon, PC } from './ui.js'
 
 const TABS = { connectors: 'Connectors', plugins: 'Plugins', skills: 'Skills', schedule: 'Schedule', about: 'About you', account: 'Account and limits' }
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
@@ -74,7 +74,7 @@ export function createTools(board, { state, onClose, onUse, onOpenPage, say }) {
       let last = 0
       const has = new Set(list.map(one => one.id))
       const add = async (button, one) => {
-        const isSure = await askSure({ title: `Add “${one.name}”?`, text: `It comes from ${one.from}. A plugin can run programs on this PC, so only add it if you trust who made it.`, yes: 'Add it' })
+        const isSure = await askSure({ title: `Add “${one.name}”?`, text: `It comes from ${one.from}. A plugin can run programs on this ${PC}, so only add it if you trust who made it.`, yes: 'Add it' })
         if (isSure) await act(button, { do: 'plugin-add', id: one.id }, `${one.name} is there from the next chat on`)
       }
       const search = async words => {
@@ -115,7 +115,7 @@ export function createTools(board, { state, onClose, onUse, onOpenPage, say }) {
               `/${one.name}`,
               one.about,
               pill('Use', () => onUse(`/${one.name} `)),
-              one.isOwn && gone(one.name, async button => (await askSure({ title: `Remove “${one.name}”?`, text: 'It goes to the Recycle Bin.', yes: 'Remove', isBad: true })) && act(button, { do: 'skill-remove', name: one.name }, 'Removed')),
+              one.isOwn && gone(one.name, async button => (await askSure({ title: `Remove “${one.name}”?`, text: `It goes to the ${BIN}.`, yes: 'Remove', isBad: true })) && act(button, { do: 'skill-remove', name: one.name }, 'Removed')),
             ),
           ),
           fits.length > MOST ? info(`${fits.length - MOST} more. Search to find them.`) : fits.length === 0 ? info('Nothing here with those words.') : '',
@@ -189,7 +189,7 @@ export function createTools(board, { state, onClose, onUse, onOpenPage, say }) {
         state().limits && info(`As of ${ago(state().limits.at)}. They come along with every answer, so looking here costs nothing.`),
         h('p', { class: 'part' }, 'On the web'),
         info(link('Chats on claude.ai', 'https://claude.ai'), ' · ', link('Usage', 'https://claude.ai/settings/usage'), ' · ', link('Your plan', 'https://claude.ai/settings/billing')),
-        info('Chats you had on claude.ai or on your phone stay there. This app shows the ones on this PC.'),
+        info(`Chats you had on claude.ai or on your phone stay there. This app shows the ones on this ${PC}.`),
       ]
     },
   }

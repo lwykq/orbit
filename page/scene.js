@@ -129,11 +129,11 @@ void main() {
   float open = 1.0;
   bool isCaught = false;
   float side = dot(at, uAxis);
-  for (int i = 0; i < 150; i++) {
+  for (int i = 0; i < 190; i++) {
     float r = length(at);
     if (r < 1.02) { isCaught = true; break; }
     if (r > 14.2 && dot(at, ray) > 0.0) break;
-    float dt = 0.062 * r;
+    float dt = r * mix(0.036, 0.062, smoothstep(1.4, 4.0, r));
     ray += -1.5 * spin * at / pow(r, 5.0) * dt;
     vec3 next = at + ray * dt;
     float other = dot(next, uAxis);
@@ -150,14 +150,7 @@ void main() {
     at = next;
     if (open < 0.02) break;
   }
-  if (isCaught) {
-    // A thin dashed ring inside the shadow, as on a scope.
-    vec2 flat2 = (vAt * 2.0 - 1.0 - uShift) * uLens * length(uEye);
-    float dash = step(0.35, fract(atan(flat2.y, flat2.x) * 5.7 + uTime * 0.05));
-    float ring = smoothstep(0.05, 0.0, abs(length(flat2) / ${HOLE.toFixed(4)} - 2.05));
-    light += vec3(1.0, 0.85, 0.66) * ring * dash * 0.16 * open;
-    open = 0.0;
-  }
+  if (isCaught) open = 0.0;
   // What gets past the hole shows the sky from where the light really came from.
   vec3 way = normalize(ray);
   float ahead = dot(way, uAhead);
@@ -423,9 +416,11 @@ layout(location = 1) in float aGlow;
 layout(location = 2) in float aAlong;
 ${CAMERA}
 out float vGlow, vAlong;
+out vec3 vTo;
 void main() {
   vAlong = aAlong;
   vec3 to = aAt - uEye;
+  vTo = to;
   float deep = dot(to, uAhead);
   gl_Position = vec4(vec2(dot(to, uRight), dot(to, uUp)) / uLens + uShift * deep, 0, deep);
   vGlow = aGlow;
@@ -434,12 +429,16 @@ void main() {
 const LINE_FRAGMENT = `#version 300 es
 precision highp float;
 in float vGlow, vAlong;
+in vec3 vTo;
 uniform float uTime;
+uniform vec3 uEye;
 out vec4 color;
 void main() {
   // A spark of light runs along every link, now and then.
   float spark = vAlong < 0.0 ? 0.0 : pow(fract(vAlong - uTime * 0.09), 34.0);
   color = vec4(vec3(0.86, 0.9, 1.0) * vGlow + vec3(1.0, 0.82, 0.6) * spark * min(vGlow * 5.0, 1.1), 1);
+  // No line crosses the hole.
+  color.rgb *= smoothstep(${(SHADOW * 1.1).toFixed(4)}, ${(SHADOW * 2.4).toFixed(4)}, length(cross(uEye, normalize(vTo))));
 }`
 
 const COMET_VERTEX = `#version 300 es
@@ -573,8 +572,8 @@ function makeComets() {
 
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
-  if (gl === null || gl.getExtension('EXT_color_buffer_float') === null) {
-    throw new Error('This PC cannot draw the galaxy: WebGL 2 is off or missing.')
+  if (gl === null || (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) === null) {
+    throw new Error('This computer cannot draw the galaxy: WebGL 2 is off or missing.')
   }
 
   function compile(type, source) {

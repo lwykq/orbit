@@ -9,7 +9,7 @@ import { createSide } from './side.js'
 import { sound } from './sound.js'
 import { calendar, lastDays, nice } from './tokens.js'
 import { createTools } from './tools.js'
-import { ago, h, icon, many, markdown, short } from './ui.js'
+import { ago, BIN, copyWords, h, icon, keys, many, markdown, PC, short } from './ui.js'
 
 const DAY = 86_400_000
 const REFRESH = 15_000
@@ -226,13 +226,13 @@ async function archive(page) {
 
 async function remove(page) {
   const isInApp = page.id.startsWith('local_')
-  const text = `“${page.title}” goes to the Recycle Bin of Windows, so you can still get it back there.${isInApp ? ' Its name stays in the list of the Claude app until you delete it there too.' : ''}`
+  const text = `“${page.title}” goes to the ${BIN} of your ${PC}, so you can still get it back there.${isInApp ? ' Its name stays in the list of the Claude app until you delete it there too.' : ''}`
   if (!(await askSure({ title: 'Delete this chat?', text, yes: 'Delete', isBad: true }))) return
   const done = await change('/delete', { id: page.id }, 'Deleted')
   if (done?.ok) leave(page)
 }
 
-const copy = (text, words = 'Copied') => navigator.clipboard.writeText(text).then(() => say(words), () => say('Windows did not allow that.'))
+const copy = (text, words = 'Copied') => copyWords(text).then(() => say(words), error => say(error.message))
 
 async function copyChat(page) {
   const { messages } = await get(`/chat?id=${encodeURIComponent(page.id)}&whole=1`)
@@ -279,7 +279,7 @@ function pageMenu(page) {
 }
 
 async function dropProject(name, count) {
-  const text = `${count === 0 ? 'It has no chats.' : `Its ${many(count, 'chat')} stay${count === 1 ? 's' : ''}, only the project goes.`} Its instructions and to-dos are gone for good, its files go to the Recycle Bin. The folder on your PC stays.`
+  const text = `${count === 0 ? 'It has no chats.' : `Its ${many(count, 'chat')} stay${count === 1 ? 's' : ''}, only the project goes.`} Its instructions and to-dos are gone for good, its files go to the ${BIN}. The folder on your ${PC} stays.`
   if (!(await askSure({ title: `Delete “${name}”?`, text, yes: 'Delete', isBad: true }))) return
   if (view.group === name) (closeRight(), (view = { group: null, page: null, found: null }))
   await change('/project-delete', { name }, 'Deleted')
@@ -315,11 +315,11 @@ function groupMenu(name) {
 }
 
 const skyMenu = () => [
-  { name: 'New chat', icon: 'edit', key: 'Ctrl N', act: () => newChat() },
+  { name: 'New chat', icon: 'edit', key: keys('N'), act: () => newChat() },
   { name: 'New project', icon: 'in', act: makeProject },
-  { name: 'Search', icon: 'search', key: 'Ctrl K', act: () => openList() },
+  { name: 'Search', icon: 'search', key: keys('K'), act: () => openList() },
   { name: 'Archived chats', icon: 'archive', act: () => openList('archived') },
-  { name: 'Tools', icon: 'tools', key: 'Ctrl ,', act: () => openTools() },
+  { name: 'Tools', icon: 'tools', key: keys(','), act: () => openTools() },
   null,
   { name: 'Back to the start view', icon: 'reset', act: () => deeds.reset() },
   { name: 'Play how it grew', icon: 'history', key: 'T', act: () => deeds.history() },
@@ -843,7 +843,7 @@ listen(event => {
   if (!isAsk && (event.type !== 'done' || event.isStopped)) return
   const isOpen = panel.current()?.session === event.chat
   // The icon in the taskbar blinks when you are somewhere else.
-  if (!document.hasFocus()) window.chrome?.webview?.postMessage('look')
+  if (!document.hasFocus()) (window.chrome?.webview ?? window.webkit?.messageHandlers?.orbit)?.postMessage('look')
   if (!document.hasFocus() || !isOpen) sound.ring()
   if (isOpen) return
   const page = data.pages[pageOf(event.chat)]
@@ -851,4 +851,5 @@ listen(event => {
   side.draw(view)
   say(`${isAsk ? 'Claude has a question' : event.error ? 'Something went wrong' : 'Claude is done'}${page ? ` in “${page.title}”` : ' in another chat'}`, page && (() => openPage(page.id)), 'Open')
 })
+if (PC === 'Mac') document.querySelectorAll('[title*="Ctrl+"]').forEach(one => one.setAttribute('title', one.title.replace('Ctrl+', '⌘')))
 start()

@@ -1,7 +1,7 @@
 // The small buttons under a message box: folder, model, effort, mode and files.
 import { post } from './api.js'
 import { askWords, openMenu } from './menu.js'
-import { h, icon } from './ui.js'
+import { h, icon, PC } from './ui.js'
 
 export const CHOICES = {
   model: [['', 'Usual model', 'The one set in Claude Code'], ['fable', 'Fable'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku']],
@@ -38,10 +38,12 @@ export function projectNames({ projects, pages }) {
 
 const lastPart = folder => folder.replace(/[\\/]+$/, '').split(/[\\/]/).at(-1) || folder
 
-/** The app's own window can open the folder window of Windows. In a browser you type it in. */
+/** The app's own window can open the folder window of Windows or the Mac. In a browser you type it in. */
 export async function pickFolder() {
+  const mac = window.webkit?.messageHandlers?.orbit
+  if (mac !== undefined) return (await mac.postMessage('folder')) || null
   const host = window.chrome?.webview
-  if (host === undefined) return askWords({ title: 'Which folder?', hint: 'C:\\Users\\you\\my-project', yes: 'Use it', value: how.folder })
+  if (host === undefined) return askWords({ title: 'Which folder?', hint: PC === 'Mac' ? '/Users/you/my-project' : 'C:\\Users\\you\\my-project', yes: 'Use it', value: how.folder })
   return new Promise(resolve => {
     host.addEventListener('message', event => resolve(event.data || null), { once: true })
     host.postMessage('folder')
