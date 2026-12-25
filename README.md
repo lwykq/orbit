@@ -23,7 +23,7 @@ The chats in the pictures are made up.
 ## What you can do in it
 
 - **Chat.** It runs the normal Claude Code on your PC with your own account. If Claude wants to do something on your PC, it asks you first, like always.
-- **Projects.** Give each one a color, its own instructions, files and a to-do list. Drag a chat onto a project to move it there.
+- **Projects.** Give each one a color, its own instructions, files and a to-do list. Drag a chat onto a project to move it there. The sections you made in the Claude app are already in there.
 - **Right-click everything.** Rename a chat, move it, pin it, go on in a copy, see what changed in your files, save it, archive it or delete it. It works on stars, names, projects and messages.
 - **Pick what you need** under the message box: the folder, the model, how long Claude thinks, and if it asks first or only makes a plan.
 - **Add files and pictures** with the plus, by dropping them in or with Ctrl+V. Type `/` for your commands and skills.
@@ -88,7 +88,7 @@ That proves where the file comes from. It doesn't prove that the code has no mis
 - New names, projects and pins only count in Orbit. If you delete a chat from the Claude app, its name stays in the list there until you delete it there too.
 - Use a chat in one window at a time. If it's open somewhere else, Orbit tells you.
 - Planned tasks only run while Orbit is open. If it was closed at that time, the task is left out until the next time.
-- Projects from claude.ai and the side windows of the Claude app aren't in here. You can use both, they have the same Claude Code chats.
+- Projects from claude.ai are online, so what you write in them there can't be in here. The side windows of the Claude app aren't in here either. You can use both, they have the same Claude Code chats.
 - If your PC gets warm, it lowers the picture quality by itself. The pause button stops the turning.
 
 ## What isn't tested yet

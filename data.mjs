@@ -102,6 +102,31 @@ async function readChats() {
   return chats.filter(chat => chat !== null && chat.title && !seen.has(chat.sessionId) && seen.add(chat.sessionId))
 }
 
+/**
+ * How the Claude app sorts its chats: the sections of its side bar, and the chats you moved into a project of claude.ai.
+ * The app only keeps the number of such a project, so its name can stand in edition.json.
+ */
+async function readPlaces(names) {
+  const groups = new Map()
+  const moved = new Set()
+  for (const folder of await sessionFolders()) {
+    try {
+      const known = JSON.parse(await fs.readFile(path.join(folder, '..', 'claude_desktop_config.json'), 'utf8')).preferences?.epitaxyPrefs ?? {}
+      for (const { groups: sections, assignments } of Object.values(known['dframe-group-scopes'] ?? {})) {
+        const nameOf = new Map(sections.map(section => [section.id, clip(oneLine(section.name), 60)]))
+        for (const [chat, section] of Object.entries(assignments)) if (nameOf.get(section)) groups.set(chat.slice(chat.indexOf(':') + 1), nameOf.get(section))
+      }
+      for (const [chat, project] of Object.entries(known).flatMap(([key, value]) => (key.includes('movedLocalSessions') ? value : []))) {
+        moved.add(chat)
+        if (names[project] !== undefined) groups.set(chat, names[project])
+      }
+    } catch {
+      // No such file, or a newer Claude app keeps this in another way. Then the folders sort the chats.
+    }
+  }
+  return { groups, moved }
+}
+
 /** Chats started in this window. Once the Claude app has one too, the app's own entry counts. */
 async function readOwnChats(dataFolder, appChats) {
   const own = await fs.readFile(path.join(dataFolder, 'chats.json'), 'utf8').then(JSON.parse).catch(() => [])
@@ -313,7 +338,7 @@ function chatPage(chat, log, busy, hasLog) {
     id: chat.sessionId,
     session: chat.cliSessionId,
     kind: 'chat',
-    group: folderName(chat.cwd),
+    group: chat.section ?? folderName(chat.cwd),
     folder: chat.cwd ?? HOME,
     isPinned: chat.isStarred === true,
     isArchived: chat.isArchived === true,
@@ -360,10 +385,11 @@ function linkPages(chats, logs, notes, pages) {
   return [...seen].map(pair => pair.split(',').map(Number))
 }
 
-export async function collect(dataFolder, findBrief = async () => null) {
+export async function collect(dataFolder, names = {}, findBrief = async () => null) {
   await fs.mkdir(dataFolder, { recursive: true })
-  const [all, notes, running, tokens] = await Promise.all([
+  const [all, places, notes, running, tokens] = await Promise.all([
     allChats(dataFolder),
+    readPlaces(names),
     readNotes(),
     runningChats(),
     // The galaxy still opens when the count fails; the card then says why.
@@ -372,6 +398,12 @@ export async function collect(dataFolder, findBrief = async () => null) {
   const { files, of } = await readLogs(all, path.join(dataFolder, 'logs.json'))
   const found = all.filter(chat => chat.title !== '' || of(chat).ideas.length > 0)
   for (const chat of found.filter(one => one.isOwn)) chat.lastActivityAt = of(chat).ideas.at(-1)?.at ?? chat.createdAt
+  for (const chat of found) {
+    const section = places.groups.get(chat.sessionId)
+    if (section !== MEMORY) chat.section = section
+    // The app puts a chat away when it moves into a project. Here it stays a star of that project.
+    if (places.moved.has(chat.sessionId)) chat.isArchived = false
+  }
   const chats = found.sort((a, b) => (b.lastActivityAt ?? 0) - (a.lastActivityAt ?? 0))
   const logs = chats.map(of)
   const busy = new Set(running.filter(one => one.isBusy).map(one => one.session))

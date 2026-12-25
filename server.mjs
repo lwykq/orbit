@@ -84,7 +84,7 @@ function openSetup() {
 /** Your chats, or made-up ones as long as there are none. */
 async function read() {
   if (IS_DEMO) return demoData()
-  const found = await collect(DATA)
+  const found = await collect(DATA, EDITION.projects)
   return found.pages.length > 0 || (await choices.hasOwnProjects()) ? found : { ...(await demoData()), name: found.name, isExample: true }
 }
 
