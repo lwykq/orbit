@@ -73,12 +73,14 @@ begin
   end;
 end;
 
-{ After its window closes, the part that reads your chats needs a few seconds to stop. }
+{ An open Orbit gets asked to close. After that, the part that reads your chats needs a few seconds to stop. }
 function IsClosed: Boolean;
 var
-  I: Integer;
+  I, Code: Integer;
 begin
   Result := False;
+  if not IsFree(ExpandConstant('{app}\Orbit.exe')) then
+    Exec(ExpandConstant('{app}\Orbit.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
   for I := 1 to 80 do
   begin
     Result := IsFree(ExpandConstant('{app}\Orbit.exe')) and IsFree(ExpandConstant('{app}\node.exe'));
