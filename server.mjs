@@ -79,7 +79,7 @@ const reply = (res, body, status = 200) => {
 async function read() {
   if (IS_DEMO) return demoData()
   const found = await collect(DATA, EDITION.projects)
-  return found.pages.length > 0 || (await choices.hasOwnProjects()) ? found : { ...(await demoData()), name: found.name, isExample: true }
+  return found.pages.length > 0 || (await choices.hasOwnProjects()) ? found : { ...(await demoData()), name: found.name, limits: found.limits, isExample: true }
 }
 
 let reading = null
@@ -119,7 +119,7 @@ async function find(id) {
 }
 
 const answers = {
-  'GET /data': async (_, res) => reply(res, { ...(await choices.arrange(await data())), title: EDITION.title }),
+  'GET /data': async (_, res) => reply(res, { ...(await choices.arrange(await data())), title: EDITION.title, hasClaude: IS_DEMO || findClaude() !== null }),
   'GET /chat': async (url, res) => {
     const id = url.searchParams.get('id') ?? ''
     const part = { find: Number(url.searchParams.get('find') ?? 0), isWhole: url.searchParams.has('whole') }
