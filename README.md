@@ -10,6 +10,8 @@
   <a href="https://github.com/lwykq/orbit/releases/latest/download/Orbit-Setup.exe"><b>Download for Windows</b></a> · <a href="https://github.com/lwykq/orbit/releases/latest/download/Orbit.dmg"><b>Download for Mac</b></a>
 </p>
 
+<p align="center"><sub>The Mac download is being built right now. If it isn't there yet, try it again a bit later.</sub></p>
+
 <p align="center"><a href="https://t.me/lwykqs">Telegram</a> · <a href="https://www.youtube.com/@lwykq">YouTube</a></p>
 
 <p align="center"><img src="pictures/galaxy.webp" width="800" alt="The galaxy flies out of the black hole. Every group of chats has its own color."></p>
