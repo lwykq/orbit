@@ -129,6 +129,7 @@ You need [Node](https://nodejs.org). Download the code. On Windows, double-click
 
 ## More from me
 
+- [Maximus Orbit](https://github.com/lwykq/maximus-orbit), a black hole that lives on your screen and does stuff on your PC. It matches Orbit
 - [Culprit](https://github.com/lwykq/culprit), your PC lags and it tells you who did it
 - [Maximus](https://github.com/lwykq/maximus), a penguin that sits on your screen and does stuff on your PC
 - [Whenever](https://github.com/lwykq/whenever), type one sentence and your PC does it from then on
