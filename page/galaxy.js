@@ -1,6 +1,7 @@
 // Places chats as stars around the black hole, moves the camera, and finds what the pointer is on.
 import { createFlat } from './flat.js'
 import { BUSY, CALLS, END, HOLE, PLANET, SHADOW, STAR, chance, createScene } from './scene.js'
+import { PC } from './ui.js'
 
 const HOME = { yaw: 0, pitch: 0.05, dist: 3.3, target: [0, 0, 0] }
 const LENS = 0.384
@@ -468,7 +469,8 @@ export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (event.button !== 0) return
+    // On a Mac, a click with Ctrl is the right click.
+    if (event.button !== 0 || (event.ctrlKey && PC === 'Mac')) return
     canvas.setPointerCapture(event.pointerId)
     isHeld = true
     press = { x: event.clientX, y: event.clientY, far: 0, at: event.timeStamp }
@@ -526,6 +528,18 @@ export function createGalaxy(canvas, { isStill = false, onPick, onHover, onFrame
     },
     { passive: false },
   )
+
+  // Two fingers on the trackpad of a Mac. Other browsers send the wheel for that.
+  let spread = 1
+  canvas.addEventListener('gesturestart', event => {
+    event.preventDefault()
+    spread = 1
+  })
+  canvas.addEventListener('gesturechange', event => {
+    event.preventDefault()
+    if (event.scale > 0) zoom(spread / event.scale)
+    spread = event.scale || spread
+  })
 
   function zoom(by) {
     goal.dist = clamp(goal.dist * by, NEAREST, FARTHEST)

@@ -220,7 +220,8 @@ void main() {
   float rough = noise(straight * 6.0 + 40.0) * 0.5 + noise(straight * 15.0) * 0.3 + noise(straight * 37.0) * 0.2;
   float lane = smoothstep(0.4, 0.6, rough);
   float core = pow(max(0.0, dot(straight, normalize(vec3(-0.8, 0.42, 0.27)))), 5.0);
-  float rift = 1.0 - 0.85 * exp(-pow((high + (rough - 0.5) * 0.22) * 15.0, 2.0)) * smoothstep(0.38, 0.55, noise(straight * 4.0 + 70.0));
+  float dark = (high + (rough - 0.5) * 0.22) * 15.0;
+  float rift = 1.0 - 0.85 * exp(-dark * dark) * smoothstep(0.38, 0.55, noise(straight * 4.0 + 70.0));
   light += mix(vec3(0.05, 0.056, 0.078), vec3(0.15, 0.105, 0.07), core) * exp(-high * high * mix(30.0, 15.0, core)) * (0.3 + 0.8 * lane) * rift * (0.4 + 0.6 * uBorn);
   light += clouds(straight) * smoothstep(0.55, 1.0, uBorn);
   // The flash that runs outward when everything is born.
@@ -236,21 +237,25 @@ layout(location = 1) in vec4 aLook;
 layout(location = 2) in vec2 aMore;
 ${CAMERA}
 uniform float uPixels;
+uniform vec2 uSize;
 uniform vec3 uSun;
-flat out vec3 vLight;
+out vec3 vLight;
+out vec2 vCorner;
 out float vGlow, vSpark, vWarm, vPixels;
-flat out float vColor, vMark, vSeed;
+out float vColor, vMark, vNumber;
 void main() {
   vec3 to = aAt - uEye;
   float deep = dot(to, uAhead);
   float far = length(to);
   gl_Position = vec4(vec2(dot(to, uRight), dot(to, uUp)) / (max(deep, 0.001) * uLens) + uShift, 0, deep > 0.05 ? 1.0 : -1.0);
   float wide = aLook.x * uPixels / max(deep, 0.05);
-  gl_PointSize = clamp(wide, 2.0, 640.0);
+  // A small square for each star. Real points would be simpler, but every graphics chip stops them at another size.
+  vCorner = vec2(gl_VertexID % 2, gl_VertexID / 2) * 2.0 - 1.0;
+  gl_Position.xy += vCorner * clamp(wide, 2.0, max(640.0, uSize.y * 0.444)) / uSize;
   vPixels = wide;
   vColor = aMore.x;
   vMark = aMore.y;
-  vSeed = float(gl_VertexID % 997);
+  vNumber = float(gl_InstanceID % 997);
   vec3 sunward = normalize(uSun - aAt + 0.00001);
   vLight = vec3(dot(sunward, uRight), dot(sunward, uUp), -dot(sunward, uAhead));
   float miss = length(cross(uEye, to / far));
@@ -266,8 +271,10 @@ void main() {
 const POINT_FRAGMENT = `#version 300 es
 precision highp float;
 in float vGlow, vSpark, vWarm, vPixels;
-flat in float vColor, vMark, vSeed;
-flat in vec3 vLight;
+in float vColor, vMark, vNumber;
+in vec3 vLight;
+in vec2 vCorner;
+float vSeed;
 uniform float uTime;
 out vec4 color;
 ${NOISE}
@@ -370,7 +377,8 @@ vec3 sun(vec2 p, vec3 tint) {
 }
 
 void main() {
-  vec2 p = gl_PointCoord * 2.0 - 1.0;
+  vSeed = floor(vNumber + 0.5);
+  vec2 p = vec2(vCorner.x, -vCorner.y);
   float d = dot(p, p);
   float edge = smoothstep(1.0, 0.55, d);
   float light = exp(-d * 30.0) * 1.5 + exp(-d * 5.5) * 0.14 * edge;
@@ -388,7 +396,7 @@ void main() {
     float lean = vSeed * 1.7;
     vec2 g = mat2(cos(lean), -sin(lean), sin(lean), cos(lean)) * p * vec2(1.0, 1.6 + fract(vSeed * 0.37) * 1.8);
     float r = length(g);
-    float arms = 0.5 + 0.5 * cos(2.0 * atan(g.y, g.x) - 9.0 * sqrt(r) + vSeed);
+    float arms = 0.5 + 0.5 * cos(2.0 * atan(g.y, g.x + 0.00001) - 9.0 * sqrt(r) + vSeed);
     color = vec4(tint * vGlow * (exp(-r * 13.0) * 1.4 + exp(-r * 4.2) * (0.18 + 0.82 * arms * arms) * 0.5) * edge, 0);
     return;
   }
@@ -403,7 +411,7 @@ void main() {
     shine += vec3(1.0, 0.55, 0.22) * smoothstep(thin, 0.0, abs(r - 0.25 - wave * 0.7)) * pow(1.0 - wave, 1.5) * 0.75;
   } else if (vMark > 0.5) {
     // Claude is working on this one now.
-    float turn = fract(atan(p.y, p.x) / (2.0 * PI) - uTime * 0.55);
+    float turn = fract(atan(p.y, p.x + 0.00001) / (2.0 * PI) - uTime * 0.55);
     shine += vec3(0.45, 1.0, 0.78) * smoothstep(thin, 0.0, abs(r - 0.66)) * pow(turn, 2.5) * 1.3;
   }
   // Near suns all get the same light, or the brightest ones would show no surface.
@@ -430,15 +438,15 @@ const LINE_FRAGMENT = `#version 300 es
 precision highp float;
 in float vGlow, vAlong;
 in vec3 vTo;
-uniform float uTime;
+uniform float uTime, uDense;
 uniform vec3 uEye;
 out vec4 color;
 void main() {
   // A spark of light runs along every link, now and then.
   float spark = vAlong < 0.0 ? 0.0 : pow(fract(vAlong - uTime * 0.09), 34.0);
   color = vec4(vec3(0.86, 0.9, 1.0) * vGlow + vec3(1.0, 0.82, 0.6) * spark * min(vGlow * 5.0, 1.1), 1);
-  // No line crosses the hole.
-  color.rgb *= smoothstep(${(SHADOW * 1.1).toFixed(4)}, ${(SHADOW * 2.4).toFixed(4)}, length(cross(uEye, normalize(vTo))));
+  // No line crosses the hole. On a sharp screen a line is thinner, so it gets brighter.
+  color.rgb *= uDense * smoothstep(${(SHADOW * 1.1).toFixed(4)}, ${(SHADOW * 2.4).toFixed(4)}, length(cross(uEye, normalize(vTo))));
 }`
 
 const COMET_VERTEX = `#version 300 es
@@ -446,7 +454,7 @@ layout(location = 0) in vec3 aSide;
 layout(location = 1) in vec3 aFront;
 layout(location = 2) in vec4 aTrip;
 ${CAMERA}
-uniform float uTime, uBorn;
+uniform float uTime, uBorn, uDense;
 uniform vec2 uSize;
 out float vGlow, vEdge;
 vec2 place(float angle, out float deep) {
@@ -462,7 +470,7 @@ void main() {
   vec2 here = place(angle, deep);
   vec2 there = place(angle - 0.01, other);
   vec2 way = normalize((there - here) * uSize + 0.0001);
-  vec2 out2 = vec2(-way.y, way.x) * which * 1.6 / uSize * 2.0;
+  vec2 out2 = vec2(-way.y, way.x) * which * 1.6 * uDense / uSize * 2.0;
   gl_Position = vec4(here + out2, 0, deep > 0.05 ? 1.0 : -1.0);
   vGlow = pow(1.0 - t, 1.5) * 0.62 * uBorn;
   vEdge = which;
@@ -611,6 +619,9 @@ export function makeComets() {
   })
 }
 
+/** About a 14 inch MacBook. A bigger sharp screen gets the same number, spread over it. */
+const MOST_PIXELS = 6e6
+
 export function createScene(canvas) {
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' })
   if (gl === null || (gl.getExtension('EXT_color_buffer_float') ?? gl.getExtension('EXT_color_buffer_half_float')) === null) {
@@ -672,8 +683,8 @@ export function createScene(canvas) {
   }
 
   const empty = gl.createVertexArray()
-  const nodes = makeStream([3, 4, 2])
-  const dust = makeStream([3, 4, 2])
+  const nodes = makeStream([3, 4, 2], 1)
+  const dust = makeStream([3, 4, 2], 1)
   const lines = makeStream([3, 1, 1])
   const comets = makeStream([3, 3, 4], 1)
 
@@ -711,7 +722,8 @@ export function createScene(canvas) {
   }
 
   function resize() {
-    const dense = Math.min(window.devicePixelRatio || 1, 2) * quality
+    const most = Math.sqrt(MOST_PIXELS / Math.max(1, canvas.clientWidth * canvas.clientHeight))
+    const dense = Math.min(window.devicePixelRatio || 1, 2, most) * quality
     const width = Math.max(2, Math.round(canvas.clientWidth * dense))
     const height = Math.max(2, Math.round(canvas.clientHeight * dense))
     if (targets !== null && canvas.width === width && canvas.height === height) return
@@ -720,15 +732,17 @@ export function createScene(canvas) {
     Object.values(targets ?? {}).forEach(target => target.free())
     const part = n => [Math.max(2, Math.ceil(width / n)), Math.max(2, Math.ceil(height / n))]
     const samples = Math.min(4, gl.getInternalformatParameter(gl.RENDERBUFFER, gl.RGBA16F, gl.SAMPLES)[0] ?? 0)
+    // Glow and gas have no fine lines, so a very sharp screen gets as many pixels of them as a normal one, and the same look.
+    const extra = Math.max(1, height / 1440)
     targets = {
       main: makeTarget(width, height, Math.max(samples, 1)),
       flat: makeTarget(width, height),
-      hole: makeTarget(...part(1)),
-      smoke: makeTarget(...part(2)),
-      near: makeTarget(...part(4)),
-      nearB: makeTarget(...part(4)),
-      wide: makeTarget(...part(14)),
-      wideB: makeTarget(...part(14)),
+      hole: makeTarget(...part(extra)),
+      smoke: makeTarget(...part(2 * extra)),
+      near: makeTarget(...part(4 * extra)),
+      nearB: makeTarget(...part(4 * extra)),
+      wide: makeTarget(...part(14 * extra)),
+      wideB: makeTarget(...part(14 * extra)),
     }
   }
 
@@ -772,11 +786,12 @@ export function createScene(canvas) {
     fill(at, { uImage: spare.image })
   }
 
-  function drawStream(stream, data, count, mode) {
+  function drawStream(stream, data, count, isStars = true) {
     gl.bindVertexArray(stream.vao)
     gl.bindBuffer(gl.ARRAY_BUFFER, stream.buffer)
     gl.bufferData(gl.ARRAY_BUFFER, data, gl.STREAM_DRAW)
-    gl.drawArrays(mode, 0, count)
+    if (isStars) gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count)
+    else gl.drawArrays(gl.LINES, 0, count)
   }
 
   /** Where the light trails' bright ends are now. */
@@ -834,19 +849,23 @@ export function createScene(canvas) {
     gl.blendFunc(gl.ONE, gl.ONE)
 
     const scale = canvas.height / 2 / camera.lens[1]
+    const sharp = Math.max(1, canvas.height / Math.max(1, canvas.clientHeight))
     stirDust(time, born)
     at = use('points', camera)
     gl.uniform1f(at.uPixels, scale)
     gl.uniform1f(at.uTime, time)
-    drawStream(dust, dustData, SWIRL + FAR + SPIRALS, gl.POINTS)
+    gl.uniform2f(at.uSize, canvas.width, canvas.height)
+    drawStream(dust, dustData, SWIRL + FAR + SPIRALS)
 
     at = use('lines', camera)
     gl.uniform1f(at.uTime, time)
-    drawStream(lines, edges.subarray(0, edgeCount * END), edgeCount, gl.LINES)
+    gl.uniform1f(at.uDense, sharp)
+    drawStream(lines, edges.subarray(0, edgeCount * END), edgeCount, false)
 
     at = use('comets', camera)
     gl.uniform1f(at.uTime, time)
     gl.uniform1f(at.uBorn, born)
+    gl.uniform1f(at.uDense, sharp)
     gl.uniform2f(at.uSize, canvas.width, canvas.height)
     gl.bindVertexArray(comets.vao)
     gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, TAIL * 2, COMETS)
@@ -854,10 +873,11 @@ export function createScene(canvas) {
     at = use('points', camera)
     gl.uniform1f(at.uPixels, scale)
     gl.uniform1f(at.uTime, time)
+    gl.uniform2f(at.uSize, canvas.width, canvas.height)
     gl.uniform3fv(at.uSun, sun)
     // Planets and near suns cover what is behind them. Everything else only adds light.
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-    drawStream(nodes, points.subarray(0, pointCount * STAR), pointCount, gl.POINTS)
+    drawStream(nodes, points.subarray(0, pointCount * STAR), pointCount)
     gl.disable(gl.BLEND)
 
     gl.bindFramebuffer(gl.READ_FRAMEBUFFER, targets.main.frame)

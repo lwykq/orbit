@@ -262,7 +262,7 @@ function pageMenu(page) {
   return [
     ...(view.page === page.id ? [] : [{ name: 'Open', icon: 'go', act: () => openPage(page.id) }]),
     { name: page.isPinned ? 'Unpin' : 'Pin', icon: 'pin', act: () => set(page, { isPinned: !page.isPinned }) },
-    { name: 'Rename', icon: 'edit', key: 'F2', act: () => rename(page) },
+    { name: 'Rename', icon: 'edit', key: PC === 'Mac' ? undefined : 'F2', act: () => rename(page) },
     { name: 'Move to', icon: 'move', more: () => groupChoices(page) },
     null,
     { name: 'What changed', icon: 'diff', act: () => openChanges(page) },
@@ -275,7 +275,7 @@ function pageMenu(page) {
     { name: 'Save it as a file', icon: 'save', act: () => saveChat(page).catch(error => say(error.message)) },
     null,
     { name: 'Archive', icon: 'archive', act: () => archive(page) },
-    { name: 'Delete', icon: 'trash', key: 'Del', isBad: true, act: () => remove(page) },
+    { name: 'Delete', icon: 'trash', key: PC === 'Mac' ? '⌘⌫' : 'Del', isBad: true, act: () => remove(page) },
   ]
 }
 
@@ -779,7 +779,7 @@ addEventListener('keydown', event => {
   }
   const open = data.pages[pageOf(view.page)]
   if (!isTyping && open?.kind === 'chat' && event.key === 'F2') return rename(open)
-  if (!isTyping && open?.kind === 'chat' && event.key === 'Delete') return remove(open)
+  if (!isTyping && open?.kind === 'chat' && (event.key === 'Delete' || (PC === 'Mac' && event.metaKey && event.key === 'Backspace'))) return remove(open)
   if (isTyping || event.ctrlKey || event.metaKey || event.altKey) return
   if (typing !== null) return skipHello()
   const letters = { t: 'history', m: 'sound', f: 'full' }
