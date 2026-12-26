@@ -54,6 +54,7 @@ final class Orbit: NSObject, NSApplicationDelegate, NSWindowDelegate, WKNavigati
         let settings = WKWebViewConfiguration()
         settings.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "orbit")
         settings.preferences.isElementFullscreenEnabled = true
+        settings.mediaTypesRequiringUserActionForPlayback = []  // the page has its own button for the sound, and it starts off
         view = WKWebView(frame: .zero, configuration: settings)
         view.navigationDelegate = self
         view.uiDelegate = self
