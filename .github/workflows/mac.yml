@@ -1,0 +1,37 @@
+# Builds only the Mac download and adds it to the newest release. For days when one kind of Mac takes forever:
+# it asks for more than one kind, and the first that is free does it. Started by hand under Actions.
+name: Mac download
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26, macos-26-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 26
+      - run: node --test tests/
+      - run: bash build-mac.sh
+      - uses: actions/attest@v4
+        with:
+          subject-path: out/Orbit.dmg
+      - name: Add it, if no other Mac was faster
+        run: |
+          version="v$(python3 tools/make_setup.py --version)"
+          if gh release view "$version" --json assets --jq '.assets[].name' | grep -qx Orbit.dmg; then echo "It's already there"; exit 0; fi
+          gh release upload "$version" out/Orbit.dmg
+          shasum -a 256 out/Orbit.dmg
