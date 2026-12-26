@@ -108,7 +108,7 @@ That proves where the file comes from. It doesn't prove that the code has no mis
 
 I use it on Windows 11 with a normal graphics card, and there are automatic tests. These things could still have mistakes:
 
-- a real Mac on a desk. GitHub's Macs build it, run the tests and open it, but I don't use it on one every day
+- a Mac with an Apple chip, and any real Mac on a desk. GitHub's Intel Macs build it, run the tests and open it
 - Windows 10
 - slow laptops
 - more than a few hundred chats
