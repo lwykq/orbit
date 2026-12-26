@@ -24,8 +24,9 @@ jobs:
           name: windows
           path: out/Orbit-Setup.exe
           if-no-files-found: error
+  # Makes one app for both kinds of Mac. The Intel machines are free much sooner than the others.
   mac:
-    runs-on: macos-latest
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
