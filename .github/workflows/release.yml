@@ -41,7 +41,7 @@ jobs:
           path: out/Orbit.dmg
           if-no-files-found: error
   release:
-    needs: [windows, mac]
+    needs: windows
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -54,13 +54,37 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v8
         with:
+          name: windows
           path: out
-          merge-multiple: true
       - uses: actions/attest@v4
         with:
-          subject-path: out/Orbit*
+          subject-path: out/Orbit-Setup.exe
       - name: Publish
         run: |
           version="$(python3 tools/make_setup.py --version)"
-          gh release create "v$version" out/Orbit-Setup.exe out/Orbit.dmg --title "Orbit $version" --notes-file ".github/releases/v$version.md" --target "$GITHUB_SHA"
+          gh release create "v$version" out/Orbit-Setup.exe --title "Orbit $version" --notes-file ".github/releases/v$version.md" --target "$GITHUB_SHA"
+          sha256sum out/Orbit*
+  # A Mac can take a long time to get, so its download is added when it's ready.
+  release-mac:
+    needs: [mac, release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac
+          path: out
+      - uses: actions/attest@v4
+        with:
+          subject-path: out/Orbit.dmg
+      - name: Add it
+        run: |
+          gh release upload "v$(python3 tools/make_setup.py --version)" out/Orbit.dmg
           sha256sum out/Orbit*
